@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Village v0.1 private account event-sync server, Python standard library."""
+import os, json, sqlite3, hashlib, re, threading, mimetypes
+from pathlib import Path
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlsplit, unquote
+HERE=Path(__file__).resolve().parent
+DEFAULT_WEB=HERE/"web" if (HERE/"web").is_dir() else HERE.parent/"소스코드"/"html"
+ROOT=Path(os.environ.get("WEB_ROOT",str(DEFAULT_WEB))).resolve()
+DB=Path(os.environ.get("VILLAGE_DB",str(Path(__file__).resolve().parent/"village.sqlite3")))
+PORT=int(os.environ.get("PORT","8080"))
+MAX_BODY=12*1024*1024
+MAX_EVENTS=50000
+LOCK=threading.Lock()
+def connection():
+    db=sqlite3.connect(DB,timeout=15)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE IF NOT EXISTS events(account TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(account,id))")
+    return db
+def int_between(x,lo,hi): return type(x) is int and lo<=x<=hi
+def valid(e):
+    if not isinstance(e,dict) or set(e)!={"id","type","at","data"}: return False
+    if not isinstance(e["id"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}",e["id"]): return False
+    if not int_between(e["at"],1,4102444800000) or not isinstance(e["data"],dict):return False
+    d=e["data"]; t=e["type"]
+    if t in ("start","reset"):return int_between(d.get("run"),1,100000)
+    if t in ("add","cancel"):
+        return int_between(d.get("run"),1,100000) and isinstance(d.get("epoch"),str) and len(d["epoch"])<=100 and (t=="cancel" or int_between(d.get("target"),1,100000))
+    if t=="buy":return d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3)
+    if t=="message":return d.get("key") in ("first","early","mid","long","epic","cancel","reset","sync") and int_between(d.get("index"),0,99)
+    if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
+    return False
+class Handler(BaseHTTPRequestHandler):
+    server_version="Village/0.1"
+    def header(self,code,content_type,length,cache="no-store"):
+        self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
+        # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
+        self.send_header("Access-Control-Allow-Origin","*");self.send_header("Access-Control-Allow-Headers","Authorization, Content-Type");self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS");self.send_header("X-Content-Type-Options","nosniff");self.end_headers()
+    def answer(self,code,body):
+        raw=json.dumps(body,ensure_ascii=False,separators=(",",":")).encode();self.header(code,"application/json; charset=utf-8",len(raw));self.wfile.write(raw)
+    def do_OPTIONS(self):self.header(204,"text/plain",0)
+    def do_GET(self):
+        path=unquote(urlsplit(self.path).path)
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.1.0"})
+        if path=="/":path="/index.html"
+        f=(ROOT/path.lstrip("/")).resolve()
+        if not f.is_relative_to(ROOT) or not f.is_file():return self.answer(404,{"error":"not found"})
+        typ=mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if f.suffix==".webmanifest":typ="application/manifest+json"
+        if typ.startswith("text/") or f.suffix in (".js",".json",".webmanifest"):typ+="; charset=utf-8"
+        data=f.read_bytes();self.header(200,typ,len(data),"no-cache");self.wfile.write(data)
+    def do_POST(self):
+        if urlsplit(self.path).path!="/api/sync":return self.answer(404,{"error":"not found"})
+        auth=self.headers.get("Authorization","")
+        if not auth.startswith("Bearer ") or not 16<=len(auth[7:])<=256:return self.answer(401,{"error":"valid shared key required"})
+        account=hashlib.sha256(auth[7:].encode()).hexdigest()
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            if not 0<length<=MAX_BODY:return self.answer(413,{"error":"payload too large"})
+            body=json.loads(self.rfile.read(length));events=body.get("events")
+            if not isinstance(events,list) or len(events)>MAX_EVENTS or not all(valid(e) and len(json.dumps(e,ensure_ascii=False))<=1024 for e in events):return self.answer(400,{"error":"invalid events"})
+        except (ValueError,AttributeError,TypeError,UnicodeError):return self.answer(400,{"error":"invalid JSON"})
+        try:
+            with LOCK, connection() as db:
+                for e in events:
+                    payload=json.dumps(e,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+                    old=db.execute("SELECT payload FROM events WHERE account=? AND id=?",(account,e["id"])).fetchone()
+                    if old and old[0]!=payload:
+                        db.rollback();return self.answer(409,{"error":"event id collision"})
+                    if not old:db.execute("INSERT INTO events VALUES(?,?,?,?)",(account,e["id"],e["at"],payload))
+                rows=db.execute("SELECT payload FROM events WHERE account=? ORDER BY at,id",(account,)).fetchall()
+                if len(rows)>MAX_EVENTS:db.rollback();return self.answer(413,{"error":"account event limit"})
+                db.commit()
+            return self.answer(200,{"events":[json.loads(x[0]) for x in rows],"serverTime":__import__("time").time_ns()//1000000})
+        except sqlite3.Error:return self.answer(500,{"error":"database failure"})
+if __name__=="__main__":
+    DB.parent.mkdir(parents=True,exist_ok=True)
+    with connection():pass
+    print(f"Village server: http://0.0.0.0:{PORT} | web={ROOT} | db={DB}",flush=True)
+    ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()

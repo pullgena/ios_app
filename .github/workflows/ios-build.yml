@@ -8,7 +8,7 @@ on:
       - '.github/workflows/ios-build.yml'
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: 소스코드/ios

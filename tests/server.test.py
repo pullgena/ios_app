@@ -21,11 +21,16 @@ with tempfile.TemporaryDirectory() as td:
   assert len(sync("different-private-key-456",[]))==0
   assert b"canvas" in urllib.request.urlopen(base+"/").read()
   assert urllib.request.urlopen(base+"/assets/cottage.png").status==200
+  req=urllib.request.Request(base+"/assets/village-bgm.mp3",headers={"Range":"bytes=0-99"})
+  with urllib.request.urlopen(req) as rr:
+   assert rr.status==206 and len(rr.read())==100
+  c={"id":"event-test-0003","at":102,"type":"buy","data":{"item":"fishing","level":1}}
+  assert len(sync(key,[c]))==3
   p.terminate();p.wait()
   p=subprocess.Popen(["python3",str(root/"서버"/"server.py")],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   for _ in range(30):
    try:
-    if len(sync(key,[]))==2:break
+    if len(sync(key,[]))==3:break
    except OSError:time.sleep(.1)
   else:raise AssertionError("data not persisted after restart")
   print("PASS: API, account isolation, event deduplication, static assets and persistence after restart")

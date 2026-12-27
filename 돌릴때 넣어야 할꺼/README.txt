@@ -1,7 +1,5 @@
-이 폴더에는 호스팅에 올릴 독립 실행 묶음이 들어갑니다.
-deploy 폴더를 열어 server.py, web 폴더, start.sh 등을 같은 폴더에 넣으세요.
-Python 3.10 이상: python server.py
-서버 포트는 PORT 환경변수 (기본 8080)입니다.
-데이터 파일 village.sqlite3와 WAL을 삭제하지 마세요.
-iOS와 HTML의 설정에 동일한 서버 주소 및 동일한 16자 이상 비밀 공유 키를 넣으세요.
-공개 인터넷에서는 HTTPS 역방향 프록시와 접속 제한을 구성하세요.
+마을 모험 v0.2 호스팅 설치/업데이트
+deploy 폴더 안의 파일들을 서버에 올리세요.
+기존 v0.1 서버를 업데이트할 때는 먼저 종료하고 village.sqlite3 데이터베이스 및 WAL을 백업한 다음 새 server.py, web 폴더만 바꾸세요. 기존 DB는 삭제하지 마세요.
+Python 3.10 이상: python server.py (기본 포트 8080, PORT 환경변수 사용 가능)
+서버와 iOS, HTML을 모두 v0.2로 업데이트하세요. 설정에 같은 서버 주소 및 공유 키를 넣으세요.

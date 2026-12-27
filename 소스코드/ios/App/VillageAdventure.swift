@@ -15,6 +15,8 @@ struct VillageWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         let coordinator = context.coordinator
         config.userContentController.add(coordinator, name: "village")
         if let raw = UserDefaults.standard.string(forKey: "village.save"),

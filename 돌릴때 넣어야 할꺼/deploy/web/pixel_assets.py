@@ -88,3 +88,10 @@ for name in ['coin','calendar','trophy','houseicon','gear','bag','phone','pc','a
   if name=='reset':d.arc((5,5,26,26),30,330,fill=s,width=4);poly(d,[(4,6),(13,6),(4,15)],s)
   else:rect(d,(5,13,26,18),s);rect(d,(13,5,18,26),s) if name=='plus' else None
  save(im,name)
+# Iron-gated fishing spot UI icon; original 32×32 pixel art.
+im,d=new(32,32)
+rect(d,(3,24,28,29),'#4b989e');rect(d,(5,26,13,26),'#a2d4c9');rect(d,(18,28,25,28),'#a2d4c9')
+d.line([(5,26),(8,18),(12,10),(20,4)],fill='#6e4937',width=3)
+d.line([(20,4),(25,7),(26,19)],fill='#bdc7b7',width=1)
+rect(d,(24,19,28,24),'#ae5746');rect(d,(25,19,27,20),'#f0ebc7')
+save(im,'fishing')

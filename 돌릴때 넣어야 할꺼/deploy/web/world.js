@@ -1,43 +1,69 @@
 const Village=(()=>{
- const c=document.querySelector('#world'),ctx=c.getContext('2d',{alpha:false}),W=640,H=448;
- const sprites={}, names=[...Array.from({length:5},(_,i)=>"grass"+i),...Array.from({length:3},(_,i)=>"path"+i),...Array.from({length:3},(_,i)=>"water"+i),"tree","goldtree","cottage","shop","house","hall","castle","fountain","farm","lamp","flowers","bench"];
+ const $=s=>document.querySelector(s), c=$("#world"),ctx=c.getContext('2d',{alpha:false}),W=640,H=448;
+ const sprites={}, names=[...Array.from({length:5},(_,i)=>"grass"+i),...Array.from({length:3},(_,i)=>"path"+i),...Array.from({length:3},(_,i)=>"water"+i),"tree","goldtree","cottage","shop","house","hall","castle","fountain","farm","lamp","flowers","bench","fishing"];
  for(const who of ["player","npc"])for(const d of ["down","up","left","right"])for(let f=0;f<3;f++)names.push(who+"_"+d+"_"+f);
  names.forEach(n=>{const i=new Image;i.src="assets/"+n+".png";sprites[n]=i});
- let player={x:320,y:342,dir:"up"},npc={x:275,y:300},keys=new Set,joy={x:0,y:0}, state={buildings:{}},last=0,moving=false,cam={x:0,y:0}, sceneTime="",frame=0;
- const rand=(x,y)=>{let n=Math.sin(x*127.1+y*311.7+12.8)*43758.5453;return n-Math.floor(n)};
+ let player={x:320,y:342,dir:"up"},npc={x:275,y:300,dir:"left"},keys=new Set,joy={x:0,y:0},state={buildings:{}},last=0,moving=false,cam={x:0,y:0},sceneTime="",frame=0,fishing=false,fishStart=0,near=null,nearKey="";
+ const rand=(x,y)=>{let n=Math.sin(x*127.1+y*311.7+12.8)*43758.5453;return n-Math.floor(n)}
+ const labels={tree:"나무",goldtree:"황금빛 나무",cottage:"마을 오두막",house:"마을 주택",shop:"마을 상점",hall:"마을 회관",castle:"작은 성",farm:"농장",fountain:"분수대",flowers:"들꽃",lamp:"가로등",bench:"나무 벤치"};
  const trees=[];
  for(let y=27;y<H-10;y+=36)for(let x=18;x<W;x+=39){if(x<75||x>570||y<47||y>398||(x<145&&y<125)||(x>525&&y<150)){let v=rand(x,y);if(v>.2)trees.push({x:x+Math.floor(v*11),y:y+Math.floor(v*8),asset:v>.85?"goldtree":"tree",solid:true})}}
- const decorative=[{x:217,y:174,asset:"flowers"},{x:359,y:175,asset:"flowers"},{x:375,y:325,asset:"flowers"},{x:245,y:328,asset:"flowers"},{x:181,y:300,asset:"bench"},{x:290,y:186,asset:"lamp"},{x:351,y:186,asset:"lamp"},{x:290,y:322,asset:"lamp"},{x:351,y:322,asset:"lamp"},{x:98,y:315,asset:"tree",solid:true},{x:550,y:325,asset:"tree",solid:true},{x:235,y:115,asset:"tree",solid:true},{x:408,y:114,asset:"goldtree",solid:true},{x:156,y:365,asset:"flowers"}];
+ const decorative=[{x:217,y:174,asset:"flowers"},{x:359,y:175,asset:"flowers"},{x:375,y:325,asset:"flowers"},{x:245,y:328,asset:"flowers"},{x:215,y:304,asset:"bench"},{x:290,y:186,asset:"lamp"},{x:351,y:186,asset:"lamp"},{x:290,y:322,asset:"lamp"},{x:351,y:322,asset:"lamp"},{x:98,y:315,asset:"tree",solid:true},{x:550,y:325,asset:"tree",solid:true},{x:235,y:115,asset:"tree",solid:true},{x:408,y:114,asset:"goldtree",solid:true},{x:156,y:365,asset:"flowers"}];
  const starter=[{x:226,y:211,asset:"cottage",solid:true},{x:400,y:211,asset:"house",solid:true}];
- const water=(x,y)=>{let q=((x-105)/77)**2+((y-275)/79)**2;return q<.69};
+ const unlocked=()=>!!state.buildings.fishing;
+ const water=(x,y)=>((x-105)/77)**2+((y-275)/79)**2<.69;
  const path=(x,y)=>((x>292&&x<348&&y>82&&y<412)||(y>228&&y<274&&x>170&&x<558)||(y>180&&y<208&&x>205&&x<510)||(y>324&&y<348&&x>175&&x<510));
- function objects(){return [...trees,...decorative,...starter,...Core.items.filter(i=>state.buildings[i.id]).map(i=>({...i,level:state.buildings[i.id],solid:["cottage","shop","house","hall","castle","farm","fountain"].includes(i.id)}))]}
- function can(x,y){if(x<12||x>W-12||y<26||y>H-10||water(x,y))return false;return !objects().some(o=>o.solid&&Math.abs(x-o.x)<(["tree","goldtree"].includes(o.asset)?8:o.asset==="farm"?23:25)&&y>o.y-12&&y<o.y+5)}
+ function objects(){return [...trees,...decorative,...starter,...Core.items.filter(i=>i.id!=="fishing"&&state.buildings[i.id]).map(i=>({...i,level:state.buildings[i.id],solid:["cottage","shop","house","hall","castle","farm","fountain"].includes(i.id)}))]}
+ function can(x,y){if(x<12||x>W-12||y<26||y>H-10||water(x,y))return false;if(!unlocked()&&x<205&&x>170&&y>260&&y<293)return false;return !objects().some(o=>o.solid&&Math.abs(x-o.x)<(["tree","goldtree"].includes(o.asset)?8:o.asset==="farm"?23:25)&&y>o.y-12&&y<o.y+5)}
  function resize(){let b=c.getBoundingClientRect(),scale=Math.max(1.25,Math.min(2.4,b.width/320,b.height/210));c.width=Math.max(1,Math.floor(b.width/scale));c.height=Math.max(1,Math.floor(b.height/scale));ctx.imageSmoothingEnabled=false}
  window.addEventListener("resize",resize);resize();
  function draw(n,x,y,w,h){let i=sprites[n];if(i?.complete&&i.naturalWidth)ctx.drawImage(i,Math.round(x),Math.round(y),w||i.width,h||i.height)}
- const blocked=()=>!document.querySelector("#panelback").hidden||!document.querySelector("#syncveil").hidden;
- window.addEventListener("keydown",e=>{if(e.target.matches("input,textarea"))return;const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(k))e.preventDefault();keys.add(k);if(k==="e"&&!blocked())interact()});window.addEventListener("keyup",e=>keys.delete(e.key.toLowerCase()));window.addEventListener("blur",()=>{keys.clear();joy={x:0,y:0}});
- const js=document.querySelector("#joystick"),stick=document.querySelector("#stick");
- function setJoy(e){const r=js.getBoundingClientRect();let dx=(e.clientX-r.left-r.width/2)/30,dy=(e.clientY-r.top-r.height/2)/30,l=Math.max(1,Math.hypot(dx,dy));joy={x:dx/l,y:dy/l};stick.style.transform="translate("+joy.x*26+"px,"+joy.y*26+"px)"}
- js.addEventListener("pointerdown",e=>{js.setPointerCapture(e.pointerId);setJoy(e)});js.addEventListener("pointermove",e=>{if(js.hasPointerCapture(e.pointerId))setJoy(e)});for(let ev of ["pointerup","pointercancel","lostpointercapture"])js.addEventListener(ev,()=>{joy={x:0,y:0};stick.style.transform=""});
- function interact(){if(Math.hypot(player.x-npc.x,player.y-npc.y)<55)window.gameTalk?.();else window.gameNotice?.("info","마을 주민","주민에게 조금 더 가까이 다가가 보세요.")}
- document.querySelector("#talk").onclick=interact;c.addEventListener("click",e=>{let r=c.getBoundingClientRect(),x=(e.clientX-r.left)*c.width/r.width+cam.x,y=(e.clientY-r.top)*c.height/r.height+cam.y;if(Math.hypot(x-npc.x,y-npc.y)<20)interact()});
- function lights(){let date=new Date,hr=date.getHours()+date.getMinutes()/60,label=hr>=6&&hr<9?"아침":hr>=9&&hr<17?"낮":hr>=17&&hr<19?"저녁":"밤";const time=label+" · "+date.toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit",hour12:false});if(time!==sceneTime){sceneTime=time;document.querySelector("#worldtime").textContent=time;}
+ const mode=()=>$("#game").dataset.mode;
+ const blocked=()=>mode()!=="village"||!$("#panelback").hidden||!$("#syncveil").hidden||fishing;
+ const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),w,h)};
+ function clearControl(){keys.clear();joy={x:0,y:0};$("#stick").style.transform=""}
+ window.addEventListener("keydown",e=>{if(e.target.matches?.("input,textarea,select,button"))return;const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(k))e.preventDefault();if(k==="e"&&!e.repeat){if(fishing)stopFishing();else if(!blocked())interact()}if(!blocked())keys.add(k)});
+ window.addEventListener("keyup",e=>keys.delete(e.key.toLowerCase()));window.addEventListener("blur",clearControl);
+ const js=$("#joystick"),stick=$("#stick");
+ function setJoy(e){const r=js.getBoundingClientRect();let dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dy=(e.clientY-r.top-r.height/2)/(r.height*.34),l=Math.max(1,Math.hypot(dx,dy));joy={x:dx/l,y:dy/l};stick.style.transform="translate("+joy.x*23+"px,"+joy.y*23+"px)"}
+ js.addEventListener("pointerdown",e=>{if(blocked())return;js.setPointerCapture(e.pointerId);setJoy(e)});js.addEventListener("pointermove",e=>{if(js.hasPointerCapture(e.pointerId))setJoy(e)});for(let ev of ["pointerup","pointercancel","lostpointercapture"])js.addEventListener(ev,()=>{joy={x:0,y:0};stick.style.transform=""});
+ function targets(){return [{kind:"npc",x:npc.x,y:npc.y,name:"마을 주민"},{kind:"fishing",x:unlocked()?181:205,y:278,name:unlocked()?"낚시터":"잠긴 낚시터"},...objects().map(o=>({...o,kind:"object",name:o.name||labels[o.asset]||"마을 시설"}))]}
+ function nearest(){let t=targets().map(o=>({...o,dist:Math.hypot(player.x-o.x,player.y-o.y)})).filter(o=>o.dist<(o.kind==="npc"?37:o.kind==="fishing"?40:30)).sort((a,b)=>a.dist-b.dist);return t[0]||null}
+ function updateTarget(){let t=blocked()?null:nearest();near=t;let key=t?t.kind+"|"+t.name:"";if(key===nearKey)return;nearKey=key;$("#targetactions").hidden=!t;$("#talk").hidden=t?.kind!=="npc";$("#interact").hidden=!t||t.kind==="npc";$("#targetlabel").textContent=t?.name||"";$("#interact").childNodes[0].textContent=t?.kind==="fishing"?(unlocked()?"낚시하기 ":"개방하기 "):"상호작용 "}
+ function interact(){if(blocked())return;const t=nearest();if(!t)return;if(t.kind==="npc"){clearControl();window.gameTalk?.();return}if(t.kind==="fishing"&&unlocked()){startFishing();return}clearControl();window.gameInteract?.(t)}
+ $("#talk").onclick=interact;$("#interact").onclick=interact;
+ c.addEventListener("click",e=>{if(blocked())return;let r=c.getBoundingClientRect(),x=(e.clientX-r.left)*c.width/r.width+cam.x,y=(e.clientY-r.top)*c.height/r.height+cam.y,t=nearest();if(t&&Math.hypot(x-t.x,y-t.y)<45)interact()});
+ function startFishing(){if(!unlocked()||mode()!=="village")return false;clearControl();fishing=true;fishStart=performance.now();player.x=183;player.y=278;player.dir="left";$("#game").classList.add("fishing");$("#fishingui").hidden=false;updateTarget();return true}
+ function stopFishing(){if(!fishing)return;fishing=false;clearControl();$("#game").classList.remove("fishing");$("#fishingui").hidden=true;player.x=210;player.y=278;updateTarget()}
+ $("#stopfish").onclick=stopFishing;
+ function lights(){let date=new Date,hr=date.getHours()+date.getMinutes()/60,label=hr>=6&&hr<9?"아침":hr>=9&&hr<17?"낮":hr>=17&&hr<19?"저녁":"밤";const time=label+" · "+date.toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit",hour12:false});if(time!==sceneTime){sceneTime=time;$("#worldtime").textContent=time;}
  const night=hr<5.5||hr>=19.5?0.48:hr<8?0.48*(8-hr)/2.5:hr>16.5?0.48*(hr-16.5)/3:0;const warm=hr>=5.5&&hr<9?.12*Math.sin((hr-5.5)/3.5*Math.PI):hr>=16&&hr<20?.16*Math.sin((hr-16)/4*Math.PI):0;return {night,warm}}
- function loop(t){let dt=Math.min(0.05,(t-last)/1000||0);last=t;let vx=joy.x+(keys.has("d")||keys.has("arrowright")?1:0)-(keys.has("a")||keys.has("arrowleft")?1:0),vy=joy.y+(keys.has("s")||keys.has("arrowdown")?1:0)-(keys.has("w")||keys.has("arrowup")?1:0);moving=!blocked()&&Math.hypot(vx,vy)>.12;if(moving){let len=Math.max(1,Math.hypot(vx,vy));vx/=len;vy/=len;player.dir=Math.abs(vx)>Math.abs(vy)?(vx>0?"right":"left"):(vy>0?"down":"up");let speed=76;if(can(player.x+vx*speed*dt,player.y))player.x+=vx*speed*dt;if(can(player.x,player.y+vy*speed*dt))player.y+=vy*speed*dt;frame=Math.floor(t/125)%3}else frame=0;
- cam.x=Math.round(Math.max(0,Math.min(W-c.width,player.x-c.width/2)));cam.y=Math.round(Math.max(0,Math.min(H-c.height,player.y-c.height/2)));
- if(c.width>W)cam.x=Math.round((W-c.width)/2);if(c.height>H)cam.y=Math.round((H-c.height)/2);
+ function drawFence(){if(unlocked())return; // lockable iron gate at the pier, with rail posts and hinge
+ for(let y=253;y<=301;y+=8){rect(195,y,3,8,"#39484a");rect(197,y,1,6,"#718180")}
+ for(let y=254;y<=302;y+=24){rect(192,y,7,4,"#344247");rect(193,y,5,2,"#82908a")}
+ rect(193,266,5,23,"#778784");rect(191,270,9,2,"#344247");rect(191,285,9,2,"#344247");
+ rect(190,274,9,9,"#7b5d31");rect(191,275,7,6,"#e3bb5a");rect(193,277,2,3,"#684a32")}
+ function cloud(t){if(mode()==="adventure")return;ctx.save();for(let k=0;k<3;k++){let x=(t*.006+190*k)%790-90,y=55+Math.sin(k*2)*65+k*85;ctx.globalAlpha=.07;rect(x,y,68,15,"#fff7cf");rect(x+8,y-8,39,8,"#fff7cf");rect(x+18,y-15,19,7,"#fff7cf");rect(x+58,y+3,15,8,"#fff7cf")}ctx.restore()}
+ function drawFishing(t){const elapsed=(t-fishStart)/1000,cast=Math.min(1,elapsed/1.1),bob=Math.round(Math.sin(t*.008)*1.4),tipX=player.x-13-Math.round(cast*10),tipY=player.y-23-Math.round(Math.sin(cast*Math.PI)*10);ctx.strokeStyle="#624b36";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(player.x-3,player.y-13);ctx.lineTo(tipX,tipY);ctx.stroke();let bx=player.x-12-cast*28,by=player.y-2+bob;ctx.strokeStyle="#d5d3b4";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(tipX,tipY);ctx.lineTo(bx,by);ctx.stroke();rect(bx-2,by-2,4,3,"#f4e7c7");rect(bx-2,by+1,4,2,"#b75c46");let r=(t%1400)/1400*12;ctx.strokeStyle="rgba(211,239,211,"+(.7-r/17)+")";ctx.strokeRect(Math.round(bx-r),Math.round(by-r*.4),Math.round(r*2),Math.round(r*.8));}
+ function loop(t){let dt=Math.min(.05,(t-last)/1000||0);last=t;let vx=joy.x+(keys.has("d")||keys.has("arrowright")?1:0)-(keys.has("a")||keys.has("arrowleft")?1:0),vy=joy.y+(keys.has("s")||keys.has("arrowdown")?1:0)-(keys.has("w")||keys.has("arrowup")?1:0);moving=!blocked()&&Math.hypot(vx,vy)>.12;if(moving){let len=Math.max(1,Math.hypot(vx,vy));vx/=len;vy/=len;player.dir=Math.abs(vx)>Math.abs(vy)?(vx>0?"right":"left"):(vy>0?"down":"up");let speed=76;if(can(player.x+vx*speed*dt,player.y))player.x+=vx*speed*dt;if(can(player.x,player.y+vy*speed*dt))player.y+=vy*speed*dt;frame=[0,1,0,2][Math.floor(t/110)%4]}else frame=0;
+ // A villager patrols a short lane, pauses and breathes, without stealing interaction targets when nearby.
+ let oldNpc=npc.x,phase=(t/1000)%16,observing=mode()==="village"&&Math.hypot(player.x-npc.x,player.y-npc.y)<55;
+ if(!observing){let goal=phase<3?275:phase<7?275+((phase-3)/4)*40:phase<10?315:315-((phase-10)/6)*40;npc.x+=Math.max(-22*dt,Math.min(22*dt,goal-npc.x));if(Math.abs(npc.x-oldNpc)>.01)npc.dir=npc.x>oldNpc?"right":"left";}
+ const npcMoving=Math.abs(npc.x-oldNpc)>.01;
+ const ambience=mode()==="menu"?1:mode()==="adventure"?.25:0, cx=player.x+ambience*Math.sin(t*.00023)*80,cy=player.y+ambience*Math.cos(t*.00019)*47;
+ cam.x=Math.round(Math.max(0,Math.min(W-c.width,cx-c.width/2)));cam.y=Math.round(Math.max(0,Math.min(H-c.height,cy-c.height/2)));if(c.width>W)cam.x=Math.round((W-c.width)/2);if(c.height>H)cam.y=Math.round((H-c.height)/2);
  ctx.fillStyle="#5b7e48";ctx.fillRect(0,0,c.width,c.height);ctx.save();ctx.translate(-cam.x,-cam.y);
- for(let y=0;y<H;y+=16)for(let x=0;x<W;x+=16){let r=rand(x,y),q=((x+8-105)/77)**2+((y+8-275)/79)**2;if(q<.86){draw("water"+((Math.floor(t/650)+Math.floor(r*3))%3),x,y);if(q>.65){ctx.fillStyle="#779c77";ctx.fillRect(x,y,16,2);ctx.fillStyle="#a2b888";ctx.fillRect(x,y,3,3)}}else if(path(x+8,y+8)){draw("path"+Math.floor(r*3),x,y)}else draw("grass"+Math.floor(r*5),x,y)}
- // hand drawn stepping stones, reeds and bridge
- for(let i=0;i<5;i++){ctx.fillStyle="#7e7256";ctx.fillRect(152+i*9,265,8,23);ctx.fillStyle="#b89562";ctx.fillRect(153+i*9,266,7,19)}
- for(let y=219;y<327;y+=20){ctx.fillStyle="#457e4a";ctx.fillRect(46+(y%3)*6,y,2,7);ctx.fillRect(49+(y%3)*6,y+2,2,5)}
- let objs=objects();objs.push({x:player.x,y:player.y,asset:"player_"+player.dir+"_"+frame},{x:npc.x,y:npc.y,asset:"npc_down_"+(Math.floor(t/1100)%2)});objs.sort((a,b)=>a.y-b.y);for(let o of objs){let i=sprites[o.asset];if(i?.complete&&i.naturalWidth){draw(o.asset,o.x-i.width/2,o.y-i.height);if(o.level>1){for(let k=0;k<o.level-1;k++){ctx.fillStyle="#6b513a";ctx.fillRect(Math.round(o.x-6+k*7),Math.round(o.y-i.height-5),5,6);ctx.fillStyle="#f2d178";ctx.fillRect(Math.round(o.x-5+k*7),Math.round(o.y-i.height-5),3,4)}}}}
- let {night,warm}=lights();if(night>0){ctx.fillStyle="rgba(25,37,82,"+night+")";ctx.fillRect(0,0,W,H);for(let o of objs.filter(o=>["lamp","cottage","shop","house","hall","castle"].includes(o.asset))){let iy=o.asset==="lamp"?o.y-34:o.y-27;ctx.fillStyle="rgba(247,190,91,"+(night*.27)+")";ctx.fillRect(o.x-12,iy-7,24,17);ctx.fillStyle="rgba(255,218,133,"+(night*.56)+")";ctx.fillRect(o.x-4,iy-3,8,8)}}
- if(warm){ctx.fillStyle="rgba(251,152,66,"+warm+")";ctx.fillRect(0,0,W,H)}
- if(Math.hypot(player.x-npc.x,player.y-npc.y)<55){ctx.fillStyle="#f7e9bf";ctx.fillRect(npc.x-8,npc.y-39,16,9);ctx.fillRect(npc.x-2,npc.y-30,4,2);ctx.fillStyle="#5e694e";for(let k=0;k<3;k++)ctx.fillRect(npc.x-5+k*4,npc.y-35,2,2)}
+ for(let y=0;y<H;y+=16)for(let x=0;x<W;x+=16){let r=rand(x,y),q=((x+8-105)/77)**2+((y+8-275)/79)**2;if(q<.86){draw("water"+((Math.floor(t/650)+Math.floor(r*3))%3),x,y);if(q>.65){rect(x,y,16,2,"#779c77");rect(x,y,3,3,"#a2b888")}}else if(path(x+8,y+8))draw("path"+Math.floor(r*3),x,y);else{draw("grass"+Math.floor(r*5),x,y);if(r>.79){let s=Math.sin(t*.002+x*.07+y*.06)>.25?1:-1;rect(x+5,y+11,1,3,"#527946");rect(x+5+s,y+10,1,2,"#90b269")}}}
+ for(let i=0;i<6;i++){rect(152+i*9,265,8,23,"#7e7256");rect(153+i*9,266,7,19,"#b89562");rect(154+i*9,270,4,1,"#caa978")}
+ for(let y=219;y<327;y+=20){let s=Math.sin(t*.002+y)>.1?1:-1;rect(46+(y%3)*6,y,2,7,"#457e4a");rect(49+(y%3)*6+s,y+2,2,5,"#457e4a")}
+ drawFence();
+ let objs=objects();let pf=moving?frame:0;objs.push({x:player.x,y:player.y,asset:"player_"+player.dir+"_"+pf,character:true,bob:fishing?0:moving?Math.floor(t/110)%2:Math.floor(t/650)%2},{x:npc.x,y:npc.y,asset:"npc_"+npc.dir+"_"+(npcMoving?[0,1,0,2][Math.floor(t/155)%4]:0),character:true,bob:npcMoving?Math.floor(t/150)%2:Math.floor(t/700)%2});objs.sort((a,b)=>a.y-b.y);
+ for(let o of objs){let i=sprites[o.asset];if(i?.complete&&i.naturalWidth){let x=Math.round(o.x-i.width/2),y=Math.round(o.y-i.height);if(["tree","goldtree"].includes(o.asset)){let sway=Math.round(Math.sin(t*.0016+o.x)*1);ctx.drawImage(i,0,0,i.width,33,x+sway,y,i.width,33);ctx.drawImage(i,0,33,i.width,i.height-33,x,y+33,i.width,i.height-33)}else draw(o.asset,x,y-(o.bob||0));if(o.asset==="fountain"){let z=Math.floor(t/160)%5;rect(o.x-3+z,o.y-31-z,2,2,"#e2f2d0");rect(o.x+5-z,o.y-23-z,2,2,"#d6f1e5")}if(o.level>1){for(let k=0;k<o.level-1;k++){rect(o.x-6+k*7,o.y-i.height-5,5,6,"#6b513a");rect(o.x-5+k*7,o.y-i.height-5,3,4,"#f2d178")}}}}
+ if(fishing)drawFishing(t);
+ let {night,warm}=lights();if(night>0){rect(0,0,W,H,"rgba(25,37,82,"+night+")");for(let o of objs.filter(o=>["lamp","cottage","shop","house","hall","castle"].includes(o.asset))){let iy=o.asset==="lamp"?o.y-34:o.y-27;rect(o.x-12,iy-7,24,17,"rgba(247,190,91,"+(night*.27)+")");rect(o.x-4,iy-3,8,8,"rgba(255,218,133,"+(night*.56)+")")}}if(warm)rect(0,0,W,H,"rgba(251,152,66,"+warm+")");
+ cloud(t);
+ updateTarget();if(near&&!blocked()){let h=near.kind==="npc"?31:near.kind==="fishing"?18:Math.min(36,sprites[near.asset]?.height||22);let bob=Math.round(Math.sin(t*.005)*2);let x=near.x,y=near.y-h-10+bob;rect(x-6,y,12,7,"#f8e9bf");rect(x-2,y+7,4,2,"#f8e9bf");for(let k=0;k<3;k++)rect(x-4+k*3,y+3,2,2,"#566b50")}
  ctx.restore();requestAnimationFrame(loop)}
  requestAnimationFrame(loop);
- return {setState(s){state=s},player};
+ return {setState(s){state=s;if(fishing&&(!unlocked()||s.active))stopFishing()},setMode(){clearControl();if(mode()!=="village")stopFishing();updateTarget()},player,startFishing,stopFishing,nearest};
 })();

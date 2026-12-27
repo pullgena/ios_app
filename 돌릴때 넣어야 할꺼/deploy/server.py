@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Village v0.1 private account event-sync server, Python standard library."""
+"""Village v0.2 private account event-sync server, Python standard library."""
 import os, json, sqlite3, hashlib, re, threading, mimetypes
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -26,29 +26,43 @@ def valid(e):
     if t in ("start","reset"):return int_between(d.get("run"),1,100000)
     if t in ("add","cancel"):
         return int_between(d.get("run"),1,100000) and isinstance(d.get("epoch"),str) and len(d["epoch"])<=100 and (t=="cancel" or int_between(d.get("target"),1,100000))
-    if t=="buy":return d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3)
+    if t=="buy":return (d.get("item")=="fishing" and type(d.get("level")) is int and d.get("level")==1) or (d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3))
     if t=="message":return d.get("key") in ("first","early","mid","long","epic","cancel","reset","sync") and int_between(d.get("index"),0,99)
     if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
     return False
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.1"
-    def header(self,code,content_type,length,cache="no-store"):
+    server_version="Village/0.2"
+    def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
-        self.send_header("Access-Control-Allow-Origin","*");self.send_header("Access-Control-Allow-Headers","Authorization, Content-Type");self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS");self.send_header("X-Content-Type-Options","nosniff");self.end_headers()
+        self.send_header("Access-Control-Allow-Origin","*");self.send_header("Access-Control-Allow-Headers","Authorization, Content-Type");self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS");self.send_header("X-Content-Type-Options","nosniff");
+        for name,value in (extra or {}).items():self.send_header(name,value)
+        self.end_headers()
     def answer(self,code,body):
         raw=json.dumps(body,ensure_ascii=False,separators=(",",":")).encode();self.header(code,"application/json; charset=utf-8",len(raw));self.wfile.write(raw)
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.1.0"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.2.0"})
         if path=="/":path="/index.html"
         f=(ROOT/path.lstrip("/")).resolve()
         if not f.is_relative_to(ROOT) or not f.is_file():return self.answer(404,{"error":"not found"})
         typ=mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         if f.suffix==".webmanifest":typ="application/manifest+json"
         if typ.startswith("text/") or f.suffix in (".js",".json",".webmanifest"):typ+="; charset=utf-8"
-        data=f.read_bytes();self.header(200,typ,len(data),"no-cache");self.wfile.write(data)
+        data=f.read_bytes()
+        if f.suffix==".mp3":
+            total=len(data);rng=self.headers.get("Range","")
+            if rng:
+                m=re.fullmatch(r"bytes=(\d*)-(\d*)",rng)
+                if not m or not any(m.groups()):
+                    self.header(416,typ,0,extra={"Content-Range":f"bytes */{total}"});return
+                a,b=m.groups();start=int(a) if a else max(0,total-int(b));end=min(total-1,int(b)) if a and b else total-1
+                if start>=total or end<start:
+                    self.header(416,typ,0,extra={"Content-Range":f"bytes */{total}"});return
+                self.header(206,typ,end-start+1,"no-cache",{"Accept-Ranges":"bytes","Content-Range":f"bytes {start}-{end}/{total}"});self.wfile.write(data[start:end+1]);return
+            self.header(200,typ,total,"no-cache",{"Accept-Ranges":"bytes"});self.wfile.write(data);return
+        self.header(200,typ,len(data),"no-cache");self.wfile.write(data)
     def do_POST(self):
         if urlsplit(self.path).path!="/api/sync":return self.answer(404,{"error":"not found"})
         auth=self.headers.get("Authorization","")

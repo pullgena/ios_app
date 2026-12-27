@@ -77,13 +77,14 @@ const Village=(()=>{
  function interact(){if(blocked()||buildMode)return;const t=nearest();if(!t)return;if(t.kind==="npc"){clearControl();window.gameTalk?.();return}if(t.kind==="fishing"&&unlocked()){startFishing();return}clearControl();window.gameInteract?.(t)}
  $("#talk").onclick=interact;$("#interact").onclick=interact;
  function mapPoint(e){const r=c.getBoundingClientRect();return {x:(e.clientX-r.left)*c.width/r.width+cam.x,y:(e.clientY-r.top)*c.height/r.height+cam.y}}
- function snap(p){return {x:Math.round(p.x/4)*4,y:Math.round(p.y/4)*4}}
- c.addEventListener("pointermove",e=>{if(buildMode&&selected)hover=snap(mapPoint(e))});
+ function snap(p){return Core.snapGrid(p.x,p.y)}
+ c.addEventListener("pointermove",e=>{if(buildMode)hover=snap(mapPoint(e))});
+ c.addEventListener("pointerdown",e=>{if(buildMode)hover=snap(mapPoint(e))});
  c.addEventListener("pointerleave",()=>{hover=null});
  c.addEventListener("click",e=>{if(blocked())return;let p=mapPoint(e);
   if(buildMode){
-   if(selected){let q=snap(p);window.gamePlace?.(selected,q.x,q.y);return}
-   const hit=layout.filter(o=>o.objectId).sort((a,b)=>b.y-a.y).find(o=>{const i=sprites[o.asset];return Math.abs(p.x-o.x)<(i?.width||32)/2+5&&p.y>=o.y-(i?.height||32)-4&&p.y<=o.y+7});
+   if(selected){let q=snap(p);hover=q;window.gamePlace?.(selected,q.x,q.y);return}
+   const hit=layout.filter(o=>o.objectId).sort((a,b)=>b.y-a.y).find(o=>{const i=sprites[o.asset];const f=Core.gridFootprint(o.asset,o.x,o.y);return (p.x>=f.x&&p.x<f.x+f.w&&p.y>=f.y&&p.y<f.y+f.h)||(Math.abs(p.x-o.x)<(i?.width||32)/2+5&&p.y>=o.y-(i?.height||32)-4&&p.y<=o.y+7)});
    if(hit)window.gameBuildSelect?.(hit.objectId);return
   }
   let t=nearest();if(t&&Math.hypot(p.x-t.x,p.y-t.y)<45)interact()
@@ -100,6 +101,27 @@ const Village=(()=>{
  rect(190,274,9,9,"#7b5d31");rect(191,275,7,6,"#e3bb5a");rect(193,277,2,3,"#684a32")}
  function cloud(t){if(mode()==="adventure")return;ctx.save();for(let k=0;k<3;k++){let x=(t*.006+190*k)%790-90,y=55+Math.sin(k*2)*65+k*85;ctx.globalAlpha=.07;rect(x,y,68,15,"#fff7cf");rect(x+8,y-8,39,8,"#fff7cf");rect(x+18,y-15,19,7,"#fff7cf");rect(x+58,y+3,15,8,"#fff7cf")}ctx.restore()}
  function drawFishing(t){const elapsed=(t-fishStart)/1000,cast=Math.min(1,elapsed/1.1),bob=Math.round(Math.sin(t*.008)*1.4),tipX=player.x-13-Math.round(cast*10),tipY=player.y-23-Math.round(Math.sin(cast*Math.PI)*10);ctx.strokeStyle="#624b36";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(player.x-3,player.y-13);ctx.lineTo(tipX,tipY);ctx.stroke();let bx=player.x-12-cast*28,by=player.y-2+bob;ctx.strokeStyle="#d5d3b4";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(tipX,tipY);ctx.lineTo(bx,by);ctx.stroke();rect(bx-2,by-2,4,3,"#f4e7c7");rect(bx-2,by+1,4,2,"#b75c46");let r=(t%1400)/1400*12;ctx.strokeStyle="rgba(211,239,211,"+(.7-r/17)+")";ctx.strokeRect(Math.round(bx-r),Math.round(by-r*.4),Math.round(r*2),Math.round(r*.8));}
+ function cellArea(r,fill,stroke){
+  rect(r.x,r.y,r.w,r.h,fill);ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.strokeRect(r.x+.5,r.y+.5,r.w-1,r.h-1);
+  for(let x=r.x+Core.GRID_SIZE;x<r.x+r.w;x+=Core.GRID_SIZE)rect(x,r.y,1,r.h,stroke);
+  for(let y=r.y+Core.GRID_SIZE;y<r.y+r.h;y+=Core.GRID_SIZE)rect(r.x,y,r.w,1,stroke);
+ }
+ function blueprint(){
+  const g=Core.GRID_SIZE,x0=Math.max(0,Math.floor(cam.x/g)*g),y0=Math.max(0,Math.floor(cam.y/g)*g),x1=Math.min(W,cam.x+c.width+g),y1=Math.min(H,cam.y+c.height+g);
+  rect(0,0,W,H,"rgba(9,44,75,.48)");
+  for(let x=x0;x<=x1;x+=g)rect(x,y0,1,y1-y0,x%(g*4)===0?"rgba(156,230,255,.8)":"rgba(150,217,245,.42)");
+  for(let y=y0;y<=y1;y+=g)rect(x0,y,x1-x0,1,y%(g*4)===0?"rgba(156,230,255,.8)":"rgba(150,217,245,.42)");
+  for(const o of layout.filter(o=>o.objectId&&o.x>=x0-64&&o.x<=x1+64&&o.y>=y0-64&&o.y<=y1+64)){
+   const picked=o.objectId===selected;cellArea(Core.gridFootprint(o.asset,o.x,o.y),picked?"rgba(255,221,96,.25)":"rgba(63,231,147,.22)",picked?"#ffe080":"#62efa8");
+  }
+  const o=state.objects?.find(o=>o.id===selected);
+  if(hover&&hover.x>=0&&hover.x<W&&hover.y>=0&&hover.y<H){
+   const f=o?Core.gridFootprint(o.item,hover.x,hover.y):{x:hover.x-g/2,y:hover.y-g/2,w:g,h:g};
+   const ok=o?Core.canPlaceGrid(state,o,hover.x,hover.y):true;
+   cellArea(f,ok?"rgba(64,239,157,.30)":"rgba(255,91,106,.40)",ok?"#91ffbc":"#ff7785");
+   rect(hover.x-1,hover.y-1,3,3,"#fff7e2");
+  }
+ }
  function loop(t){let dt=Math.min(.05,(t-last)/1000||0);last=t;let vx=joy.x+(keys.has("d")||keys.has("arrowright")?1:0)-(keys.has("a")||keys.has("arrowleft")?1:0),vy=joy.y+(keys.has("s")||keys.has("arrowdown")?1:0)-(keys.has("w")||keys.has("arrowup")?1:0);moving=!blocked()&&Math.hypot(vx,vy)>.12;if(moving){let len=Math.max(1,Math.hypot(vx,vy));vx/=len;vy/=len;player.dir=Math.abs(vx)>Math.abs(vy)?(vx>0?"right":"left"):(vy>0?"down":"up");let speed=76;if(can(player.x+vx*speed*dt,player.y))player.x+=vx*speed*dt;if(can(player.x,player.y+vy*speed*dt))player.y+=vy*speed*dt;frame=[0,1,0,2][Math.floor(t/110)%4]}else frame=0;
  moveResidents(dt);
  const ambience=mode()==="menu"?1:mode()==="adventure"?.25:0, cx=player.x+ambience*Math.sin(t*.00023)*80,cy=player.y+ambience*Math.cos(t*.00019)*47;
@@ -109,17 +131,22 @@ const Village=(()=>{
  for(let i=0;i<6;i++){rect(152+i*9,265,8,23,"#7e7256");rect(153+i*9,266,7,19,"#b89562");rect(154+i*9,270,4,1,"#caa978")}
  for(let y=219;y<327;y+=20){let s=Math.sin(t*.002+y)>.1?1:-1;rect(46+(y%3)*6,y,2,7,"#457e4a");rect(49+(y%3)*6+s,y+2,2,5,"#457e4a")}
  drawFence();
+ if(buildMode)blueprint();
  let objs=objects().filter(o=>o.x>=cam.x-90&&o.x<=cam.x+c.width+90&&o.y>=cam.y-40&&o.y<=cam.y+c.height+100);let pf=moving?frame:0;objs.push({x:player.x,y:player.y,asset:"player_"+player.dir+"_"+pf,character:true,bob:fishing?0:moving?Math.floor(t/110)%2:Math.floor(t/650)%2},...residents.filter(r=>r.x>=cam.x-40&&r.x<=cam.x+c.width+40&&r.y>=cam.y-20&&r.y<=cam.y+c.height+40).map(r=>({x:r.x,y:r.y,asset:"npc_"+r.dir+"_"+(r.moving?[0,1,0,2][Math.floor(t/155)%4]:0),character:true,bob:r.moving?Math.floor(t/150)%2:Math.floor(t/700)%2})));objs.sort((a,b)=>a.y-b.y);
  for(let o of objs){let i=sprites[o.asset];if(i?.complete&&i.naturalWidth){let x=Math.round(o.x-i.width/2),y=Math.round(o.y-i.height);if(["tree","goldtree"].includes(o.asset)){let sway=Math.round(Math.sin(t*.0016+o.x)*1);ctx.drawImage(i,0,0,i.width,33,x+sway,y,i.width,33);ctx.drawImage(i,0,33,i.width,i.height-33,x,y+33,i.width,i.height-33)}else draw(o.asset,x,y-(o.bob||0));if(o.asset==="fountain"){let z=Math.floor(t/160)%5;rect(o.x-3+z,o.y-31-z,2,2,"#e2f2d0");rect(o.x+5-z,o.y-23-z,2,2,"#d6f1e5")}if(o.level>1){for(let k=0;k<o.level-1;k++){rect(o.x-6+k*7,o.y-i.height-5,5,6,"#6b513a");rect(o.x-5+k*7,o.y-i.height-5,3,4,"#f2d178")}}}}
  if(fishing)drawFishing(t);
  if(buildMode){
-  for(const o of objs.filter(o=>o.objectId)){let i=sprites[o.asset];ctx.strokeStyle=o.objectId===selected?"#ffe28a":"#f1ead1";ctx.lineWidth=1;ctx.strokeRect(o.x-(i?.width||32)/2-2,o.y-(i?.height||32)-2,(i?.width||32)+4,(i?.height||32)+4)}
+  // Only purchased/editable objects get colored outlines and badges.
+  for(const o of objs.filter(o=>o.objectId)){
+   let i=sprites[o.asset],w=i?.width||32,h=i?.height||32,color=o.objectId===selected?"#ffe080":"#62efa8";
+   rect(o.x-w/2,o.y-h,w,h,o.objectId===selected?"rgba(255,224,128,.13)":"rgba(98,239,168,.12)");
+   ctx.strokeStyle=color;ctx.lineWidth=1;ctx.strokeRect(o.x-w/2-1,o.y-h-1,w+2,h+2);
+   rect(o.x-5,o.y-h-9,10,6,color);rect(o.x-3,o.y-h-7,6,2,"#174b3b");
+  }
   const o=state.objects?.find(o=>o.id===selected);
-  if(o&&hover){let i=sprites[o.item],ok=Core.canPlace(state,o,hover.x,hover.y);ctx.save();ctx.globalAlpha=.6;draw(o.item,hover.x-(i?.width||32)/2,hover.y-(i?.height||32));ctx.restore();ctx.strokeStyle=ok?"#d7ff83":"#ff7979";ctx.lineWidth=2;ctx.strokeRect(hover.x-(i?.width||32)/2,hover.y-(i?.height||32),(i?.width||32),(i?.height||32));}
+  if(o&&hover&&hover.x>=0&&hover.x<W&&hover.y>=0&&hover.y<H){let i=sprites[o.item],ok=Core.canPlaceGrid(state,o,hover.x,hover.y);ctx.save();ctx.globalAlpha=.65;draw(o.item,hover.x-(i?.width||32)/2,hover.y-(i?.height||32));ctx.restore();ctx.strokeStyle=ok?"#91ffbc":"#ff7785";ctx.lineWidth=1;ctx.strokeRect(hover.x-(i?.width||32)/2,hover.y-(i?.height||32),(i?.width||32),(i?.height||32));}
  }
-
- let {night,warm}=lights();if(night>0){rect(0,0,W,H,"rgba(25,37,82,"+night+")");for(let o of objs.filter(o=>["lamp","cottage","shop","house","hall","castle"].includes(o.asset))){let iy=o.asset==="lamp"?o.y-34:o.y-27;rect(o.x-12,iy-7,24,17,"rgba(247,190,91,"+(night*.27)+")");rect(o.x-4,iy-3,8,8,"rgba(255,218,133,"+(night*.56)+")")}}if(warm)rect(0,0,W,H,"rgba(251,152,66,"+warm+")");
- cloud(t);
+ let {night,warm}=lights();if(!buildMode){if(night>0){rect(0,0,W,H,"rgba(25,37,82,"+night+")");for(let o of objs.filter(o=>["lamp","cottage","shop","house","hall","castle"].includes(o.asset))){let iy=o.asset==="lamp"?o.y-34:o.y-27;rect(o.x-12,iy-7,24,17,"rgba(247,190,91,"+(night*.27)+")");rect(o.x-4,iy-3,8,8,"rgba(255,218,133,"+(night*.56)+")")}}if(warm)rect(0,0,W,H,"rgba(251,152,66,"+warm+")");cloud(t);}
  updateTarget();if(near&&!blocked()){let h=near.kind==="npc"?31:near.kind==="fishing"?18:Math.min(36,sprites[near.asset]?.height||22);let bob=Math.round(Math.sin(t*.005)*2);let x=near.x,y=near.y-h-10+bob;rect(x-6,y,12,7,"#f8e9bf");rect(x-2,y+7,4,2,"#f8e9bf");for(let k=0;k<3;k++)rect(x-4+k*3,y+3,2,2,"#566b50")}
  ctx.restore();requestAnimationFrame(loop)}
  requestAnimationFrame(loop);

@@ -65,7 +65,7 @@ function calc(events){
    case "place":case "move":case "store":case "sell":{
     const o=s.objects.find(o=>o.id===d.object);if(!o||a||o.rev!==d.rev)break;
     if(e.type==="place"||e.type==="move"){
-     if((e.type==="place")!==(o.x===null)||!canPlace(s,o,d.x,d.y))break;
+     if((e.type==="place")!==(o.x===null)||!(d.grid===undefined?canPlace(s,o,d.x,d.y):d.grid===GRID_SIZE&&canPlaceGrid(s,o,d.x,d.y)))break;
      o.x=d.x;o.y=d.y;
     }else if(e.type==="store"){if(o.x===null)break;o.x=o.y=null}
     else {reward(e,salePrice(o),items.find(i=>i.id===o.item).name+" 판매");s.objects=s.objects.filter(x=>x!==o)}
@@ -111,6 +111,26 @@ function canPlace(s,o,x,y){
  const others=[...fixedObjects(width,height),...s.objects.filter(p=>p.id!==o.id&&p.x!==null).map(p=>({...p,asset:p.item}))];
  return !others.some(p=>{const [px,py]=footprint[p.asset]||[12,10];return Math.abs(x-p.x)<rx+px&&Math.abs(y-p.y)<ry+py});
 }
+// Blueprint cells are 16x16 world pixels. The anchor is always the cell center.
+const GRID_SIZE=16;
+function snapGrid(x,y){
+ return {x:Math.floor(x/GRID_SIZE)*GRID_SIZE+GRID_SIZE/2,y:Math.floor(y/GRID_SIZE)*GRID_SIZE+GRID_SIZE/2};
+}
+function gridFootprint(asset,x,y){
+ const [rx,ry]=footprint[asset]||[20,14];
+ const left=Math.floor((x-rx)/GRID_SIZE)*GRID_SIZE,top=Math.floor((y-ry)/GRID_SIZE)*GRID_SIZE;
+ const right=Math.ceil((x+rx)/GRID_SIZE)*GRID_SIZE,bottom=Math.ceil((y+ry)/GRID_SIZE)*GRID_SIZE;
+ return {x:left,y:top,w:right-left,h:bottom-top};
+}
+function canPlaceGrid(s,o,x,y){
+ if(!Number.isInteger(x)||!Number.isInteger(y)||x%GRID_SIZE!==GRID_SIZE/2||y%GRID_SIZE!==GRID_SIZE/2||!canPlace(s,o,x,y))return false;
+ const r=gridFootprint(o.item,x,y),{width,height}=villageSize(s.buildings,s.mapHomes);
+ if(r.x<0||r.y<0||r.x+r.w>width||r.y+r.h>height)return false;
+ const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+ const nx=Math.max(r.x,Math.min(r.x+r.w,105)),ny=Math.max(r.y,Math.min(r.y+r.h,275));
+ if(((nx-105)/77)**2+((ny-275)/79)**2<.88||overlaps(r,{x:152,y:250,w:53,h:53}))return false;
+ return ![...fixedObjects(width,height),...s.objects.filter(p=>p.id!==o.id&&p.x!==null).map(p=>({...p,asset:p.item}))].some(p=>overlaps(r,gridFootprint(p.asset,p.x,p.y)));
+}
 function villageSize(buildings={},mapHomes=0){
  const homes=[...Array.from({length:Math.min(3,Math.max(0,Number(buildings.cottage)||0))},()=>"cottage"),...Array.from({length:Math.min(3,Math.max(0,Number(buildings.house)||0))},()=>"house")];
  return {homes,houses:2+homes.length,residents:2+2*homes.length,width:640+160*Math.max(mapHomes,homes.length),height:448+48*Math.max(mapHomes,homes.length)};
@@ -128,5 +148,5 @@ function parseConnectionCode(code){
  let url=normalAddress(decodeURIComponent(parts[1])),key=decodeURIComponent(parts[2]);connectionCode(url,key);return {url,key};
 }
 const validShortCode=code=>typeof code==="string"&&/^[a-z0-9]{5}$/.test(code);
-const api={items,awards,uid,merge,calc,dayKey,dailyAvailability,villageSize,ownedCount,salePrice,canPlace,fixedObjects,normalAddress,connectionCode,parseConnectionCode,validShortCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
+const api={items,awards,uid,merge,calc,dayKey,dailyAvailability,villageSize,ownedCount,salePrice,canPlace,GRID_SIZE,snapGrid,gridFootprint,canPlaceGrid,fixedObjects,normalAddress,connectionCode,parseConnectionCode,validShortCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
 })(globalThis);

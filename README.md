@@ -1,6 +1,11 @@
-# 마을 모험 v0.3.3
+# 마을 모험 v0.3.4
 목표 달성 일수를 기록하고 코인을 모아 마을을 발전시키는 오리지널 2D 픽셀 RPG입니다.
 iOS 앱과 HTML 게임은 같은 이벤트 기록을 사용하며 기존 v0.1 저장 데이터와 호환됩니다.
+
+## v0.3.4 변경 사항
+- 건설 모드 진입 시 청색 설계도 격자(16×16 월드 픽셀) 표시. 큰 건축물은 여러 칸을 차지하며, 빈 칸 중심에 설치하거나 이동합니다.
+- 이동·회수·판매할 수 있는 구매 물건은 초록색, 현재 선택한 물건은 노란색으로 표시. 설치 예정 칸은 초록색, 겹치거나 설치할 수 없는 칸은 빨간색입니다. 건설 모드를 종료하면 격자와 색 표시가 모두 사라집니다.
+- 기존 설치 좌표 및 구매 기록은 그대로 유지하며, 새 설치·이동부터 격자 규칙을 적용합니다. 기본 배경 시설은 편집 불가입니다. 서버·웹·iOS를 모두 v0.3.4로 업데이트하세요.
 
 ## v0.3.3 변경 사항
 - 상점에서 물건을 구매하면 인벤토리에 보관됩니다. 인벤토리의 설치 버튼 또는 별도 건설 모드에서 원하는 빈 땅을 클릭/터치하여 설치합니다.
@@ -55,7 +60,7 @@ iOS 앱과 HTML 게임은 같은 이벤트 기록을 사용하며 기존 v0.1 �
 - 소스코드/html — HTML, Canvas 2D, JavaScript, 픽셀 자산, BGM, PWA
 - 서버 — Python 3.10+ 표준 라이브러리 HTTP 서버, SQLite
 - 돌릴때 넣어야 할꺼/deploy — 웹 리소스 포함 독립 호스팅 설치/업데이트 묶음
-- .github/workflows/ios-build.yml — GitHub Actions, 버전 0.3.3 unsigned iPhone IPA
+- .github/workflows/ios-build.yml — GitHub Actions, 버전 0.3.4 unsigned iPhone IPA
 - tests — 데이터 충돌/오프라인 UI 어댑터/서버 시험
 - 미리보기_마을.png — 이전 버전의 기본 마을 예시 지도
 
@@ -79,7 +84,7 @@ Windows: 서버/start.bat. 기본 포트 8080, PORT 환경변수로 변경.
 ### 기존 버전에서 업데이트
 1. 기존 서버를 중지하고 village.sqlite3(설정한 VILLAGE_DB 위치)를 백업합니다. SQLite WAL 파일이 존재하면 DB의 일관된 백업을 위해 함께 보존하거나 SQLite 백업 기능을 사용하세요.
 2. 새 deploy 폴더의 server.py, web 폴더 등 서버 실행 파일만 교체합니다. 기존 데이터베이스를 삭제하거나 빈 DB로 덮어쓰지 마세요.
-3. 서버를 켜고 /api/health에 version 0.3.3이 반환되는지 확인합니다.
+3. 서버를 켜고 /api/health에 version 0.3.4이 반환되는지 확인합니다.
 4. 웹 브라우저는 새 서비스 워커 설치 및 캐시 갱신 후 재실행하세요. 로컬 파일을 직접 열었다면 같은 경로의 기존 파일을 교체해야 기존 file-origin 저장이 유지될 수 있습니다(브라우저별 정책 차이).
 5. iOS는 동일한 bundle ID(com.villageadventure.app)와 기존 서명으로 새 버전을 덮어 설치하세요. 앱을 삭제하지 마세요.
 6. v0.1 앱은 새 낚시터 이벤트의 코인 차감을 이해하지 못합니다. 반드시 **서버와 양쪽 클라이언트를 함께 업데이트**해 주세요. 구버전 서버가 낚시 이벤트를 거부해도 기기에 저장된 이벤트는 남습니다.
@@ -106,6 +111,7 @@ v0.1 저장 키를 유지하며, 모험 화면은 이벤트 로그의 active 상
 ## 실행 검사
 ```sh
 node tests/core.test.js
+node tests/build.test.js
 node tests/offline-ui.test.js
 node tests/world.test.js
 python3 tests/server.test.py

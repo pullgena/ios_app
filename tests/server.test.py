@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as td:
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
-  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.3"
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.4"
   assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
   def sync(key,events):
    req=urllib.request.Request(base+"/api/sync",data=json.dumps({"events":events}).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
@@ -39,11 +39,15 @@ with tempfile.TemporaryDirectory() as td:
   assert pair("redeem",{"code":"zzzzz"})[0]==429
   buildkey="build-account-private-456"
   be=[{"id":"build-api-buy","at":100,"type":"purchase","data":{"item":"flowers","level":1}},
-      {"id":"build-api-place","at":101,"type":"place","data":{"object":"build-api-buy","rev":"build-api-buy","x":240,"y":200}},
-      {"id":"build-api-move","at":102,"type":"move","data":{"object":"build-api-buy","rev":"build-api-place","x":280,"y":200}},
+      {"id":"build-api-place","at":101,"type":"place","data":{"object":"build-api-buy","rev":"build-api-buy","x":248,"y":200,"grid":16}},
+      {"id":"build-api-move","at":102,"type":"move","data":{"object":"build-api-buy","rev":"build-api-place","x":280,"y":200,"grid":16}},
       {"id":"build-api-store","at":103,"type":"store","data":{"object":"build-api-buy","rev":"build-api-move"}},
       {"id":"build-api-sell","at":104,"type":"sell","data":{"object":"build-api-buy","rev":"build-api-store"}}]
   assert len(sync(buildkey,be[:2]))==2 and len(sync(buildkey,be[2:]))==5 and len(sync(buildkey,[]))==5
+  bad={"id":"build-api-invalid","at":105,"type":"place","data":{"object":"build-api-buy","rev":"build-api-buy","x":249,"y":200,"grid":16}}
+  try:
+   sync(buildkey,[bad]);raise AssertionError("unaligned grid event accepted")
+  except urllib.error.HTTPError as ex:assert ex.code==400
   print("PASS: construction events sync across device batches")
   print("PASS: five-character pairing, real account sync, one-time redemption and rate limit")
   assert len(sync(key,[a,b]))==2

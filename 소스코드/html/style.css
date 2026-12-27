@@ -83,3 +83,12 @@ img,canvas{-webkit-user-drag:none}
 @media (max-width:380px){#quick-menu{gap:4px;right:8px;max-width:calc(100% - 16px)}#quick-menu button{width:40px;min-width:40px;height:40px;min-height:40px}}
 
 #quick-menu button:has(small){display:flex;flex-direction:column;justify-content:center;gap:0;padding:2px}#quick-menu button:has(small) img{width:23px;height:23px}#quick-menu button:has(small) .inventory-symbol{font-size:23px}#quick-menu button small{font-size:9px;white-space:nowrap;line-height:1.1;color:#fff0c7;font-weight:700}
+
+/* Blueprint overlay: visible only inside construction mode. */
+#buildbar{background:#102e46ed;border-color:#7ec5e9;color:#e0f4ff;box-shadow:0 3px #0c1e3188}
+#buildlegend{display:flex;justify-content:center;gap:8px;font-size:10px;color:#d7efff;flex-wrap:wrap}
+#buildlegend span{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+#buildlegend i{width:10px;height:10px;display:inline-block;border:1px solid currentColor}
+.editkey{color:#62efa8;background:#62efa84a}.selectkey{color:#ffe080;background:#ffe0804a}.denykey{color:#ff7785;background:#ff77854a}
+#game.building #joystick{bottom:calc(150px + var(--safe-bottom))}
+#game.building #veil{background:none}

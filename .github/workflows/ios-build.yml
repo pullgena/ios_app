@@ -18,6 +18,7 @@ jobs:
         working-directory: .
         run: |
           node tests/core.test.js
+          node tests/build.test.js
           node tests/offline-ui.test.js
           node tests/world.test.js
           python3 tests/server.test.py
@@ -34,9 +35,9 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/VillageAdventure.app Payload/
-          zip -qry VillageAdventure-v0.3.3-unsigned.ipa Payload
+          zip -qry VillageAdventure-v0.3.4-unsigned.ipa Payload
       - name: Upload unsigned iOS package
         uses: actions/upload-artifact@v4
         with:
-          name: VillageAdventure-v0.3.3-unsigned
-          path: 소스코드/ios/VillageAdventure-v0.3.3-unsigned.ipa
+          name: VillageAdventure-v0.3.4-unsigned
+          path: 소스코드/ios/VillageAdventure-v0.3.4-unsigned.ipa

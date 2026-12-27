@@ -34,7 +34,7 @@ a.click("buildexit");assert.equal(a.get("building"),false);assert.equal(a.node("
 const rich=new Map([[KEY,JSON.stringify({events:[{id:"build-credit-1",at:1,type:"start",data:{run:1}},{id:"build-credit-2",at:2,type:"add",data:{run:1,epoch:"start1",target:30}},{id:"build-credit-3",at:3,type:"reset",data:{run:1}}],settings:{url:"",key:""}})]]);
 a=open(rich);a.click("play");assert.equal(a.get("buyItem('flowers')"),true);assert.equal(a.get("state.objects[0].x"),null);
 a.get("beginBuild(state.objects[0].id)");
-a.get("(()=>{let o=state.objects[0];for(let x=200;x<440;x+=4)for(let y=180;y<370;y+=4)if(Core.canPlace(state,o,x,y)){gamePlace(o.id,x,y);return}})()");
+a.get("(()=>{let o=state.objects[0];for(let x=200;x<440;x+=16)for(let y=184;y<370;y+=16)if(Core.canPlaceGrid(state,o,x,y)){gamePlace(o.id,x,y);return}})()");
 assert.notEqual(a.get("state.objects[0].x"),null);
 a.get("gameBuildSelect(state.objects[0].id)");a.click("objstore");assert.equal(a.get("state.objects[0].x"),null);
 let beforeSale=a.get("state.coins");a.get("actObject('sell',state.objects[0].id)");assert.equal(a.get("state.coins"),beforeSale+9.5);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Village v0.2 private account event-sync server, Python standard library."""
-import os, json, sqlite3, hashlib, re, threading, mimetypes, socket, sys, webbrowser
+import os, json, sqlite3, hashlib, re, threading, mimetypes, socket, sys, webbrowser, secrets, time, string
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, unquote
@@ -12,6 +12,40 @@ PORT=int(os.environ.get("PORT","8080"))
 MAX_BODY=12*1024*1024
 MAX_EVENTS=50000
 LOCK=threading.Lock()
+PAIR_LOCK=threading.Lock()
+PAIR_TTL=300
+PAIR_CODES={}
+PAIR_ATTEMPTS=[]
+PAIR_CREATIONS=[]
+PAIR_ALPHABET=string.ascii_lowercase+string.digits
+
+def pair_request(action,ip,key,code=None):
+    # Pairing codes are temporary invitations, never the long-term account key.
+    now=time.monotonic()
+    with PAIR_LOCK:
+        for c,(k,expiry) in list(PAIR_CODES.items()):
+            if expiry<=now:del PAIR_CODES[c]
+        attempts=PAIR_CREATIONS if action=="create" else PAIR_ATTEMPTS
+        attempts[:]=[(ts,addr) for ts,addr in attempts if now-ts<60]
+        limit=10 if action=="create" else 8
+        if len(attempts)>=120 or sum(addr==ip for _,addr in attempts)>=limit:
+            return 429,{"error":"too many attempts"}
+        attempts.append((now,ip))
+        if action=="create":
+            if not isinstance(key,str) or not 16<=len(key)<=256:return 401,{"error":"valid shared key required"}
+            # Invalidate previous unredeemed invitations for this account.
+            for c,(k,_) in list(PAIR_CODES.items()):
+                if secrets.compare_digest(k.encode(),key.encode()):del PAIR_CODES[c]
+            while True:
+                c="".join(secrets.choice(PAIR_ALPHABET) for _ in range(5))
+                if c not in PAIR_CODES and any(x.isdigit() for x in c) and any(x.isalpha() for x in c):break
+            PAIR_CODES[c]=(key,now+PAIR_TTL)
+            return 200,{"code":c,"expiresIn":PAIR_TTL}
+        if not isinstance(code,str) or not re.fullmatch(r"[a-z0-9]{5}",code):
+            return 400,{"error":"invalid code"}
+        entry=PAIR_CODES.pop(code,None)
+        if not entry:return 404,{"error":"invalid or expired code"}
+        return 200,{"key":entry[0]}
 def network_address(port):
     # UDP connect only asks the OS routing table for the preferred local IPv4.
     # No network packet is sent to the example destination.
@@ -50,7 +84,7 @@ def valid(e):
     if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
     return False
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.3"
+    server_version="Village/0.3.1"
     def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
@@ -62,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.0"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.1"})
         if path=="/api/connection":
             # Only loopback clients need to learn the host's LAN address. Remote
             # browsers already know their own server URL; do not disclose internal IPs.
@@ -88,7 +122,19 @@ class Handler(BaseHTTPRequestHandler):
             self.header(200,typ,total,"no-cache",{"Accept-Ranges":"bytes"});self.wfile.write(data);return
         self.header(200,typ,len(data),"no-cache");self.wfile.write(data)
     def do_POST(self):
-        if urlsplit(self.path).path!="/api/sync":return self.answer(404,{"error":"not found"})
+        path=urlsplit(self.path).path
+        if path in ("/api/pair/create","/api/pair/redeem"):
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=1024:return self.answer(413,{"error":"payload too large"})
+                body=json.loads(self.rfile.read(length))
+                if not isinstance(body,dict):raise ValueError()
+            except (ValueError,UnicodeError):return self.answer(400,{"error":"invalid JSON"})
+            auth=self.headers.get("Authorization","")
+            key=auth[7:] if auth.startswith("Bearer ") else None
+            status,data=pair_request(path.rsplit("/",1)[-1],self.client_address[0],key,body.get("code"))
+            return self.answer(status,data)
+        if path!="/api/sync":return self.answer(404,{"error":"not found"})
         auth=self.headers.get("Authorization","")
         if not auth.startswith("Bearer ") or not 16<=len(auth[7:])<=256:return self.answer(401,{"error":"valid shared key required"})
         account=hashlib.sha256(auth[7:].encode()).hexdigest()
@@ -111,6 +157,28 @@ class Handler(BaseHTTPRequestHandler):
                 db.commit()
             return self.answer(200,{"events":[json.loads(x[0]) for x in rows],"serverTime":__import__("time").time_ns()//1000000})
         except sqlite3.Error:return self.answer(500,{"error":"database failure"})
+def advertise(port):
+    """Optional Bonjour announcement for iOS LAN discovery. No account key is advertised."""
+    try:
+        from zeroconf import Zeroconf, ServiceInfo, IPVersion
+        import uuid
+        address=urlsplit(network_address(port)).hostname
+        packed=socket.inet_aton(address) if address else b""
+        if not packed or address.startswith("127."):raise ValueError("no LAN address")
+        suffix=uuid.uuid4().hex[:8]
+        name="Village-"+suffix
+        info=ServiceInfo("_village._tcp.local.",name+"._village._tcp.local.",
+                         addresses=[packed],port=port,server=name+".local.")
+        zc=Zeroconf(ip_version=IPVersion.V4Only)
+        try:zc.register_service(info)
+        except Exception:
+            zc.close();raise
+        print("iOS LAN discovery ready (Bonjour).",flush=True)
+        return zc,info
+    except Exception:
+        print("LAN auto-discovery unavailable; enter the displayed LAN address in iOS once.",flush=True)
+        return None
+
 if __name__=="__main__":
     DB.parent.mkdir(parents=True,exist_ok=True)
     with connection():pass
@@ -123,4 +191,10 @@ if __name__=="__main__":
     desktop=sys.platform in ("win32","darwin") or bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
     if "--no-browser" not in sys.argv and ("--open-browser" in sys.argv or desktop):
         threading.Thread(target=lambda:webbrowser.open(url),daemon=True).start()
-    server.serve_forever()
+    announcement=advertise(server.server_port) if ("--discover" in sys.argv or (desktop and "--no-browser" not in sys.argv)) and "--no-discover" not in sys.argv else None
+    try:server.serve_forever()
+    finally:
+        if announcement:
+            zc,info=announcement
+            zc.unregister_service(info);zc.close()
+        server.server_close()

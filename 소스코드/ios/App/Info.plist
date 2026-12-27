@@ -14,5 +14,6 @@
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+<key>NSBonjourServices</key><array><string>_village._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>같은 네트워크에서 마을 모험 서버와 기록을 동기화합니다.</string>
 </dict></plist>

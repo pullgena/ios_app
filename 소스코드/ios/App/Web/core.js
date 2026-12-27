@@ -52,5 +52,6 @@ function parseConnectionCode(code){
  let parts=String(code).trim().split("|");if(parts.length!==3||parts[0]!=="VMA1")throw Error("invalid code");
  let url=normalAddress(decodeURIComponent(parts[1])),key=decodeURIComponent(parts[2]);connectionCode(url,key);return {url,key};
 }
-const api={items,awards,uid,merge,calc,villageSize,normalAddress,connectionCode,parseConnectionCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
+const validShortCode=code=>typeof code==="string"&&/^[a-z0-9]{5}$/.test(code);
+const api={items,awards,uid,merge,calc,villageSize,normalAddress,connectionCode,parseConnectionCode,validShortCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
 })(globalThis);

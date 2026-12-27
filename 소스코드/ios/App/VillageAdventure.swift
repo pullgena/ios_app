@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import UserNotifications
 import UIKit
+import Darwin
 
 @main
 struct VillageAdventureApp: App {
@@ -30,6 +31,7 @@ struct VillageWebView: UIViewRepresentable {
         web.allowsLinkPreview = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.navigationDelegate = coordinator
+        web.uiDelegate = coordinator
         coordinator.web = web
         UNUserNotificationCenter.current().delegate = coordinator
         coordinator.observer = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak web] _ in
@@ -46,11 +48,68 @@ struct VillageWebView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "village")
         if let observer = coordinator.observer { NotificationCenter.default.removeObserver(observer) }
+        coordinator.stopDiscovery()
     }
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UNUserNotificationCenterDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, UNUserNotificationCenterDelegate, NetServiceBrowserDelegate, NetServiceDelegate {
         weak var web: WKWebView?
         var observer: NSObjectProtocol?
+        var discoveryBrowser: NetServiceBrowser?
+        var discoveryServices: [NetService] = []
+        var discoveryAddresses: Set<String> = []
+        var discoveryID: String?
+        func stopDiscovery() {
+            discoveryBrowser?.stop(); discoveryBrowser?.delegate = nil; discoveryBrowser = nil
+            for service in discoveryServices { service.stop(); service.delegate = nil }
+            discoveryServices.removeAll(); discoveryID = nil
+        }
+        func discover(_ m: [String: Any]) {
+            guard let id = m["id"] as? String else { return }
+            if let old = discoveryID { callback("nativeResponse", [old,["ok":false,"error":"새 검색이 시작되었어요."]]) }
+            stopDiscovery()
+            discoveryID = id; discoveryAddresses.removeAll()
+            let browser = NetServiceBrowser()
+            discoveryBrowser = browser; browser.delegate = self
+            browser.searchForServices(ofType: "_village._tcp.", inDomain: "local.")
+            DispatchQueue.main.asyncAfter(deadline:.now()+5) { [weak self] in
+                guard let self = self, self.discoveryID == id else { return }
+                let addresses = self.discoveryAddresses.sorted()
+                self.stopDiscovery()
+                self.callback("nativeResponse",[id,["ok":true,"data":["addresses":addresses]]])
+            }
+        }
+        func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+            guard browser === discoveryBrowser else { return }
+            discoveryServices.append(service); service.delegate = self
+            service.resolve(withTimeout: 3)
+        }
+        func netServiceDidResolveAddress(_ sender: NetService) {
+            guard discoveryID != nil, discoveryServices.contains(where: { $0 === sender }), sender.port > 0 else { return }
+            for data in sender.addresses ?? [] {
+                let address: String? = data.withUnsafeBytes { raw in
+                    guard let p = raw.baseAddress, raw.count >= MemoryLayout<sockaddr_in>.size else { return nil }
+                    let sa = p.assumingMemoryBound(to: sockaddr.self)
+                    guard Int32(sa.pointee.sa_family) == AF_INET else { return nil }
+                    var host = [CChar](repeating: 0,count: Int(NI_MAXHOST))
+                    let length = socklen_t(host.count)
+                    guard getnameinfo(sa,socklen_t(raw.count),&host,length,nil,0,NI_NUMERICHOST) == 0 else { return nil }
+                    return String(cString:host)
+                }
+                if let address = address, !address.hasPrefix("127.") {
+                    discoveryAddresses.insert("http://\(address):\(sender.port)")
+                }
+            }
+        }
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+            guard let scene = webView.window?.windowScene,
+                  let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { completionHandler(false); return }
+            var presenter = root
+            while let next = presenter.presentedViewController { presenter = next }
+            let alert = UIAlertController(title:"기기 연결",message:message,preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:"취소",style:.cancel) { _ in completionHandler(false) })
+            alert.addAction(UIAlertAction(title:"확인",style:.default) { _ in completionHandler(true) })
+            presenter.present(alert,animated:true)
+        }
         static func jsonLiteral(_ value: Any) -> String? {
             guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]) else { return nil }
             return String(data: data, encoding: .utf8)
@@ -72,12 +131,36 @@ struct VillageWebView: UIViewRepresentable {
             case "save":
                 if let data = m["data"] as? String { UserDefaults.standard.set(data, forKey: "village.save") }
             case "sync": sync(m)
+            case "pair": pair(m)
+            case "discover": discover(m)
             case "notify":
                 schedule(time: m["time"] as? String ?? "20:00", silent: m["silent"] as? Bool ?? false)
             case "export":
                 if let data = m["data"] as? String { export(data) }
             default: break
             }
+        }
+        func pair(_ m: [String: Any]) {
+            guard let id = m["id"] as? String, let address = m["url"] as? String,
+                  let base = URL(string: address), let scheme = base.scheme, ["http","https"].contains(scheme), base.host != nil,
+                  let action = m["action"] as? String, ["create","redeem"].contains(action) else { return }
+            var payload: [String: Any] = [:]
+            if action == "redeem" { payload["code"] = m["code"] as? String ?? "" }
+            guard let body = try? JSONSerialization.data(withJSONObject:payload) else { return }
+            var req = URLRequest(url:base.appendingPathComponent("api").appendingPathComponent("pair").appendingPathComponent(action),timeoutInterval:8)
+            req.httpMethod = "POST"; req.httpBody = body
+            req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            if action == "create", let key = m["key"] as? String { req.setValue("Bearer \(key)",forHTTPHeaderField:"Authorization") }
+            URLSession.shared.dataTask(with:req) { [weak self] data,response,error in
+                if let error = error { self?.callback("nativeResponse",[id,["ok":false,"error":error.localizedDescription]]); return }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 200, let data = data, let json = try? JSONSerialization.jsonObject(with:data) {
+                    self?.callback("nativeResponse",[id,["ok":true,"data":json]])
+                } else {
+                    let detail = status == 429 ? "시도 횟수가 너무 많아요. 잠시 후 다시 시도하세요." : status == 404 ? "코드가 만료되었거나 서버가 달라요." : "서버 연결 오류"
+                    self?.callback("nativeResponse",[id,["ok":false,"error":detail]])
+                }
+            }.resume()
         }
         func sync(_ m: [String: Any]) {
             guard let id = m["id"] as? String, let address = m["url"] as? String, let key = m["key"] as? String,

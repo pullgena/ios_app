@@ -25,14 +25,20 @@ a=open(legacy);assert.equal(a.node("game").dataset.mode,"adventure");assert.equa
 a.click("add");assert.equal(a.get("state.active.days"),3);
 console.log("PASS: offline launch, active-mode reload, add/cancel/reset, fishing unlock, old v0.1 save migration");
 
-a.click("adventureconnect");
-let code=a.get('Core.connectionCode("http://192.168.1.55:8080","test-private-key-1234")');
-a.node("pairinput").value=code;a.click("pairapply");
-assert.equal(a.get("db.settings.url"),"http://192.168.1.55:8080");
-assert.equal(a.get("db.settings.key"),"test-private-key-1234");
-assert.equal(a.get("state.active.days"),3);
-a=open(legacy);assert.equal(a.get("state.active.days"),3);
-assert.equal(a.get("db.settings.key"),"test-private-key-1234");
-a.click("adventureconnect");a.node("pairinput").value="invalid";a.click("pairapply");
-assert.equal(a.get("db.settings.key"),"test-private-key-1234");
-console.log("PASS: pairing without ending adventure, preserved offline records and invalid-code handling");
+(async()=>{
+ a.click("adventureconnect");
+ a.get('requestPair=async(url,action,key,code)=>{if(code!=="a7k2m")throw Error("invalid");return {key:"test-private-key-1234"}}');
+ a.node("pairinput").value="a7k2m";a.node("pairaddress").value="http://192.168.1.55:8080";await a.click("pairapply");
+ assert.equal(a.get("db.settings.url"),"http://192.168.1.55:8080");
+ assert.equal(a.get("db.settings.key"),"test-private-key-1234");
+ assert.equal(a.get("state.active.days"),3);
+ a=open(legacy);assert.equal(a.get("state.active.days"),3);
+ assert.equal(a.get("db.settings.key"),"test-private-key-1234");
+ a.click("adventureconnect");a.node("pairinput").value="invalid";await a.click("pairapply");
+ assert.equal(a.get("db.settings.key"),"test-private-key-1234");
+ // create UI uses returned short invitation, not the credential
+ a.get('requestPair=async()=>({code:"n8a1x",expiresIn:300})');
+ a.node("pairaddress").value="http://192.168.1.55:8080";await a.click("pairmake");
+ assert.equal(a.node("pairoutput").value,"n8a1x");
+ console.log("PASS: five-character pairing UI, existing offline record retention and invalid-code handling");
+})().catch(e=>{console.error(e);process.exitCode=1});

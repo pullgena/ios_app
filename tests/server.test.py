@@ -1,4 +1,4 @@
-import os, json, subprocess, tempfile, time, urllib.request, urllib.error, pathlib
+import os, json, subprocess, tempfile, time, urllib.request, urllib.error, pathlib, re, importlib.util
 root=pathlib.Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as td:
  env=dict(os.environ,PORT="18765",VILLAGE_DB=td+"/test.db",VILLAGE_PUBLIC_URL="http://192.168.1.55:18765")
@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as td:
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
-  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.0"
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.1"
   assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
   def sync(key,events):
    req=urllib.request.Request(base+"/api/sync",data=json.dumps({"events":events}).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
@@ -19,6 +19,25 @@ with tempfile.TemporaryDirectory() as td:
   b={"id":"event-test-0002","at":101,"type":"add","data":{"run":1,"epoch":"start1","target":1}}
   key="test-account-private-123"
   assert len(sync(key,[a,b]))==2
+  def pair(action,payload,key=None):
+   heads={"Content-Type":"application/json"}
+   if key:heads["Authorization"]="Bearer "+key
+   req=urllib.request.Request(base+"/api/pair/"+action,data=json.dumps(payload).encode(),headers=heads)
+   try:
+    with urllib.request.urlopen(req) as r:return r.status,json.load(r)
+   except urllib.error.HTTPError as e:return e.code,json.load(e)
+  status,result=pair("create",{},key)
+  assert status==200 and re.fullmatch(r"[a-z0-9]{5}",result["code"]) and result["expiresIn"]==300
+  code=result["code"]
+  assert any(c.isalpha() for c in code) and any(c.isdigit() for c in code)
+  status,received=pair("redeem",{"code":code})
+  assert status==200 and received["key"]==key and len(sync(received["key"],[]))==2
+  assert pair("redeem",{"code":code})[0]==404
+  assert pair("redeem",{"code":"A7k2m"})[0]==400
+  assert pair("create",{})[0]==401
+  for _ in range(5):assert pair("redeem",{"code":"zzzzz"})[0]==404
+  assert pair("redeem",{"code":"zzzzz"})[0]==429
+  print("PASS: five-character pairing, real account sync, one-time redemption and rate limit")
   assert len(sync(key,[a,b]))==2
   assert len(sync(key,[]))==2
   assert len(sync("different-private-key-456",[]))==0
@@ -39,3 +58,11 @@ with tempfile.TemporaryDirectory() as td:
   print("PASS: API, account isolation, event deduplication, static assets and persistence after restart")
  finally:
   p.terminate();p.wait()
+
+# Test expiry without sleeping for five minutes.
+spec=importlib.util.spec_from_file_location("village_server",root/"서버"/"server.py")
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+module.PAIR_TTL=-1
+status,result=module.pair_request("create","test-host","test-account-private-123")
+assert status==200 and module.pair_request("redeem","test-host",None,result["code"])[0]==404
+print("PASS: expired connection code rejected")

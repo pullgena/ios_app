@@ -48,7 +48,7 @@ function showPanel(type){if(type==="connect"){showConnection();return}if(state.a
  if(type==="shop"){show(type,"마을 상점",'<div class="summary"><span>건축물 '+Object.keys(state.buildings).filter(k=>k!=="fishing").length+'종 · 집 '+Core.villageSize(state.buildings).houses+'채 · 주민 '+Core.villageSize(state.buildings).residents+'명</span><strong>보유 코인 '+state.coins+'</strong></div>'+Core.items.map(i=>{let l=state.buildings[i.id]||0,p=i.price*(l+1);return '<div class="item"><img src="assets/'+i.asset+'.png" alt=""><div><b>'+i.name+'</b><small>'+(i.id==="fishing"?(l?"낚시 가능":"철창을 열고 낚시를 즐겨요"):(["house","cottage"].includes(i.id)?(l?"Lv."+l+" · ":"")+"집 1채 추가 · 주민 +2":(l?"Lv."+l+" · 업그레이드":"마을에 새로 설치")))+'</small></div><button class="pixel '+(state.coins>=p&&l<i.limit?"primary":"")+'" data-buy="'+i.id+'" '+(l>=i.limit?"disabled":"")+'>'+(l>=i.limit?(i.id==="fishing"?"개방 완료":"최고 레벨"):p+" 코인")+'</button></div>'}).join(""));document.querySelectorAll("[data-buy]").forEach(b=>b.onclick=()=>buyItem(b.dataset.buy));}
  else if(type==="achievements"){show(type,"모험 업적",'<div class="summary"><strong>'+Object.keys(state.achievements).length+' / '+Core.awards.length+' 달성</strong><span>최고 '+state.best+'일</span></div>'+Core.awards.map(a=>'<div class="item" style="opacity:'+(state.achievements[a.id]?1:.61)+'"><img src="assets/trophy.png" alt=""><div><b>'+a.name+'</b><small>'+a.desc+' · +'+a.bonus+' 코인'+(state.achievements[a.id]?'<br>'+date(state.achievements[a.id]):"")+'</small></div><small>'+(state.achievements[a.id]?"획득":"미달성")+'</small></div>').join(""))}
  else if(type==="history"){show(type,"모험 기록",'<div class="summary"><strong>최고 '+state.best+'일</strong><span>종료 '+state.history.length+'회</span></div>'+(state.active?'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+state.active.run+' · '+state.active.days+'일</b><small>'+date(state.active.start)+' 시작 · 진행 중</small></div></div>':"")+(state.history.length?state.history.slice().reverse().map(h=>'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+h.run+' · '+h.days+'일</b><small>시작 '+date(h.start)+'<br>종료 '+date(h.end)+'</small></div></div>').join(""):'<p class="muted">종료된 모험 기록이 없어요.</p>')+'<div class="sectionlabel">코인 내역</div>'+state.ledger.slice(-30).reverse().map(x=>'<div class="item"><div><b>'+esc(x.why)+'</b><small>'+date(x.at)+'</small></div><strong>'+(x.amount>0?"+":"")+x.amount+'</strong></div>').join(""))}
- else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.0 · 목표당 +10 코인 · 건축물 3단계</p>');
+ else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.1 · 목표당 +10 코인 · 건축물 3단계</p>');
  $("#musicenabled").onchange=()=>{db.settings.music=$("#musicenabled").checked;persist();applyMusic()};$("#musicvolume").oninput=()=>{db.settings.volume=Number($("#musicvolume").value)/100;$("#volumevalue").textContent=$("#musicvolume").value+"%";applyMusic()};$("#musicvolume").onchange=persist;$("#savegoal").onclick=()=>{commit("goal",{value:$("#goalinput").value.trim()},{title:"목표 저장 완료",detail:"목표를 변경했어요."});close()};$("#connectsettings").onclick=showConnection;$("#savenotify").onclick=()=>{let time=$("#notifytime").value;if(!time)return;db.settings.notify=time;persist();if(native){native.postMessage({type:"notify",time});}else notice("info","iOS 알림","매일 알림은 설치된 iOS 앱에서 지원돼요.")};$("#backup").onclick=()=>{let raw=JSON.stringify({events:db.events,version:1},null,2);if(native){native.postMessage({type:"export",data:raw});return}let u=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="village-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};}
 }
 function randomKey(){const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
@@ -69,25 +69,59 @@ async function copyCode(input){
  input.focus();input.select();try{if(document.execCommand("copy")){notice("success","연결 코드 복사","다른 기기에 붙여 넣으세요.");return}}catch{}
  notice("info","연결 코드 선택","선택된 코드를 복사하여 다른 기기에 옮겨 주세요.");
 }
+let pairGeneration=0;
+function bridgeRequest(message){
+ return new Promise((resolve,reject)=>{const id=Core.uid(),timer=setTimeout(()=>{nativeCalls.delete(id);reject(Error("응답 시간 초과"))},10000);nativeCalls.set(id,r=>{clearTimeout(timer);if(r.ok)resolve(r.data);else reject(Error(r.error||"연결 실패"))});native.postMessage({...message,id})});
+}
+async function requestPair(url,action,key,code){
+ const body=action==="create"?{}:{code};
+ if(native)return bridgeRequest({type:"pair",url,action,key,code});
+ const headers={"Content-Type":"application/json"};if(key)headers.Authorization="Bearer "+key;
+ const ctl=new AbortController,timer=setTimeout(()=>ctl.abort(),8000);
+ try{const res=await fetch(url+"/api/pair/"+action,{method:"POST",headers,body:JSON.stringify(body),cache:"no-store",signal:ctl.signal});
+ if(!res.ok)throw Error(res.status===429?"시도 횟수가 너무 많아요. 잠시 후 다시 시도하세요.":res.status===404?"코드가 만료되었거나 서버가 달라요.":"서버 응답 오류");return await res.json()}finally{clearTimeout(timer)}
+}
 function showConnection(){
- show("connect","기기 연결",'<div class="connectintro"><img src="assets/antenna.png" alt=""><div><b>'+(online?"서버에 연결되어 있어요":"연결 코드 하나로 연결하세요")+'</b><small>웹과 iOS에서 같은 모험 기록을 사용합니다.</small></div></div><div class="sectionlabel">다른 기기에서 받은 코드</div><label class="field">연결 코드<input id="pairinput" placeholder="VMA1|..." autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="pixel primary" id="pairapply">연결하기</button><div class="sectionlabel">이 기기의 연결 코드</div><p class="learn">다른 기기에 보낼 수 있는 전용 코드입니다. 비밀번호처럼 보관하세요.</p><button class="pixel" id="pairmake">연결 코드 만들기 / 보기</button><div id="pairresult" hidden><label class="field">내 연결 코드<input id="pairoutput" readonly spellcheck="false"></label><button class="pixel primary" id="paircopy">코드 복사</button><p class="muted">다른 기기로 코드를 옮겨 붙여 넣으세요.</p></div><details class="connectadvanced"><summary>직접 서버 주소 입력 (고급)</summary><label class="field">서버 주소<input id="serverurl" inputmode="url" autocapitalize="none" value="'+esc(db.settings.url)+'"></label><label class="field">공유 키<input type="password" id="synckey" autocomplete="off" value="'+esc(db.settings.key)+'"></label><div class="buttonrow"><button class="pixel" id="newkey">새 키 만들기</button><button class="pixel primary" id="saveserver">직접 연결</button></div></details><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결하지 않아도 기기에 기록됩니다.")+'</p>');
+ const generation=++pairGeneration;let defaultUrl=db.settings.url||(!native&&location.protocol.startsWith("http")?location.origin:"");
+ show("connect","기기 연결",'<div class="connectintro"><img src="assets/antenna.png" alt=""><div><b>'+(online?"서버에 연결되어 있어요":"5자리 코드로 간편 연결")+'</b><small>웹과 iOS에서 같은 모험 기록을 사용합니다.</small></div></div><div class="sectionlabel">다른 기기에서 받은 코드</div><label class="field">연결 코드<input id="pairinput" maxlength="5" placeholder="a7k2m" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text"></label><button class="pixel primary" id="pairapply">연결하기</button><label class="field">서버 주소<input id="pairaddress" inputmode="url" autocapitalize="none" placeholder="서버 주소 (최초 한 번)" value="'+esc(defaultUrl)+'"></label>'+(native?'<div class="buttonrow"><button class="pixel" id="findserver">같은 Wi-Fi 서버 찾기</button></div><select id="pairservers" hidden aria-label="발견된 서버"></select><p class="muted" id="findstatus"></p>':'')+'<div class="sectionlabel">다른 기기 연결하기</div><button class="pixel" id="pairmake">5자리 코드 만들기</button><div id="pairresult" hidden><label class="field">연결 코드<input id="pairoutput" readonly spellcheck="false"></label><button class="pixel primary" id="paircopy">코드 복사</button><p id="pairtimer" class="muted"></p><p id="pairhint" class="muted"></p></div><details class="connectadvanced"><summary>기존 공유 키로 직접 연결 (고급)</summary><label class="field">서버 주소<input id="serverurl" inputmode="url" autocapitalize="none" value="'+esc(defaultUrl)+'"></label><label class="field">공유 키<input type="password" id="synckey" autocomplete="off" value="'+esc(db.settings.key)+'"></label><div class="buttonrow"><button class="pixel" id="newkey">새 키 만들기</button><button class="pixel primary" id="saveserver">직접 연결</button></div></details><p class="muted">연결은 한 번만 필요해요. 오프라인 기록은 그대로 보존됩니다.</p>');
+ const current=()=>panel==="connect"&&generation===pairGeneration;
  const confirmKeep=(url,key)=>!(db.settings.key&&db.events.length&&(db.settings.url!==url||db.settings.key!==key))||window.confirm("현재 기록을 유지하고 새 연결과 합칠까요? 취소하면 연결을 변경하지 않아요.");
- $("#pairapply").onclick=()=>{try{let {url,key}=Core.parseConnectionCode($("#pairinput").value);if(confirmKeep(url,key))applyConnection(url,key,{keepCurrent:true})}catch{notice("warning","연결 코드를 확인하세요","다른 기기의 연결 코드 전체를 붙여 넣어 주세요.")}};
+ $("#pairinput").oninput=e=>{$("#pairinput").value=$("#pairinput").value.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5)};
+ async function discover(){
+  const btn=$("#findserver");if(!btn||btn.disabled)return;btn.disabled=true;$("#findstatus").textContent="같은 Wi-Fi에서 서버를 찾는 중...";
+  try{const result=await bridgeRequest({type:"discover"});if(!current())return;const urls=(result.addresses||[]).filter(x=>{try{Core.normalAddress(x);return true}catch{return false}});
+   if(urls.length===1){$("#pairaddress").value=urls[0];$("#findstatus").textContent="서버를 찾았어요! 5자리 코드를 입력하세요."}
+   else if(urls.length>1){$("#pairservers").innerHTML='<option value="">사용할 서버를 선택하세요</option>'+urls.map(u=>'<option value="'+esc(u)+'">'+esc(u)+'</option>').join("");$("#pairservers").hidden=false;$("#findstatus").textContent="서버가 여러 개 있습니다. PC의 서버 주소와 일치하는 것을 선택하세요."}
+   else $("#findstatus").textContent="서버를 찾지 못했어요. PC에 표시된 주소를 한 번 입력하세요.";
+  }catch{if(current())$("#findstatus").textContent="자동 탐색을 사용할 수 없어요. 서버 주소를 직접 입력하세요."}finally{btn.disabled=false}
+ }
+ if(native){$("#findserver").onclick=discover;$("#pairservers").onchange=()=>{if($("#pairservers").value)$("#pairaddress").value=$("#pairservers").value};if(!defaultUrl)discover()}
+ $("#pairapply").onclick=async()=>{
+  const btn=$("#pairapply");let code=$("#pairinput").value.trim();if(!Core.validShortCode(code)){notice("warning","연결 코드 확인","영문 소문자와 숫자로 된 5자리를 입력하세요.");return}
+  let url;try{url=Core.normalAddress($("#pairaddress").value)}catch{notice("warning","서버 주소 확인","같은 Wi-Fi에서 서버를 찾거나 서버 주소를 입력하세요.");return}
+  if(db.settings.key&&db.events.length&&!window.confirm("현재 기록을 새 연결과 합칠까요?"))return;
+  btn.disabled=true;
+  try{let result=await requestPair(url,"redeem",null,code);if(!current())return;Core.connectionCode(url,result.key);applyConnection(url,result.key,{keepCurrent:true})}
+  catch(e){if(current())notice("warning","연결하지 못했어요",String(e.message||e))}
+  finally{btn.disabled=false}
+ };
  $("#pairmake").onclick=async()=>{
-  const button=$("#pairmake");button.disabled=true;
+  const btn=$("#pairmake");btn.disabled=true;
   try{
-   let url=db.settings.url||(!native&&location.protocol.startsWith("http")?location.origin:"");
-   if(!url){notice("warning","먼저 연결해 주세요","PC에서 웹 게임을 열고 연결 코드를 만들어 주세요.");return}
-   let key=db.settings.key||randomKey(),shareUrl=url;
-   if(!native&&location.protocol.startsWith("http")&&new URL(url).origin===location.origin){
-    try{const res=await fetch(location.origin+"/api/connection",{cache:"no-store",signal:AbortSignal.timeout(3000)});if(res.ok){let info=await res.json();if(info.address&&["localhost","127.0.0.1","[::1]"].includes(new URL(url).hostname))shareUrl=info.address}}catch{}
+   const url=Core.normalAddress($("#pairaddress").value),key=db.settings.key||randomKey();
+   if(db.settings.key&&db.settings.url&&Core.normalAddress(db.settings.url)!==url&&!window.confirm("다른 서버에서 현재 기록의 연결 코드를 만들까요?"))return;
+   const result=await requestPair(url,"create",key);
+   if(!current())return;if(!Core.validShortCode(result.code))throw Error("코드 응답이 올바르지 않아요.");
+   if((!db.settings.key||db.settings.url!==url)&&!applyConnection(url,key,{keepCurrent:true,quiet:true}))return;
+   $("#pairoutput").value=result.code;$("#pairresult").hidden=false;
+   let shareUrl=url;
+   if(!native&&location.protocol.startsWith("http")&&new URL(url).origin===location.origin&&["localhost","127.0.0.1","[::1]"].includes(new URL(url).hostname)){
+    try{const res=await fetch(location.origin+"/api/connection",{cache:"no-store",signal:AbortSignal.timeout(3000)});if(res.ok){const info=await res.json();if(info.address)shareUrl=Core.normalAddress(info.address)}}catch{}
    }
-   if(["localhost","127.0.0.1","[::1]"].includes(new URL(shareUrl).hostname)){notice("warning","다른 기기에서 접속할 주소가 필요해요","서버의 콘솔에 표시된 네트워크 주소를 고급 설정에 입력해 주세요.");return}
-   if(panel!=="connect")return;
-   // Keep the desktop's localhost origin, but distribute its reachable LAN address.
-   if(!db.settings.key&&!applyConnection(url,key,{keepCurrent:true,quiet:true}))return;
-   $("#pairoutput").value=Core.connectionCode(shareUrl,key);$("#pairresult").hidden=false;
-  }catch{notice("error","코드를 만들지 못했어요","서버 주소를 확인해 주세요.")}finally{button.disabled=false}
+   if(!current())return;$("#pairhint").textContent="자동 탐색이 안 되면 서버 주소: "+shareUrl;
+   const deadline=Date.now()+Math.min(300,Number(result.expiresIn)||300)*1000;
+   function tick(){if(!current()||$("#pairoutput").value!==result.code)return;let left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$("#pairtimer").textContent=left?"1회 사용 · 남은 시간 "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0"):"만료됨 · 새 코드를 만들어 주세요";if(left)setTimeout(tick,1000);else $("#pairoutput").value=""}tick();
+  }catch(e){if(current())notice("warning","코드를 만들지 못했어요",String(e.message||"서버 주소를 확인하세요."))}finally{btn.disabled=false}
  };
  $("#paircopy").onclick=()=>copyCode($("#pairoutput"));
  $("#newkey").onclick=()=>{$("#synckey").value=randomKey();$("#synckey").type="text"};

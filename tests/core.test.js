@@ -19,3 +19,5 @@ assert.deepEqual(Core.parseConnectionCode(pair),{url:"http://192.168.0.15:8080",
 assert.throws(()=>Core.parseConnectionCode("VMA1|nope|x"));
 assert.throws(()=>Core.connectionCode("javascript:alert(1)","abcdefghijklmnop1234"));
 console.log("PASS: village growth and connection code");
+
+assert.equal(Core.validShortCode("a7k2m"),true);assert.equal(Core.validShortCode("A7K2M"),false);assert.equal(Core.validShortCode("a7k2"),false);

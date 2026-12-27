@@ -1,1 +1,2 @@
-# Python 3.10+ standard library only. No pip dependencies.
+# Optional LAN discovery (pairing works without it using a server address).
+zeroconf>=0.132,<1

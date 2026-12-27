@@ -35,5 +35,22 @@ function calc(events){
  }
  return s;
 }
-const api={items,awards,uid,merge,calc};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
+// Every residential purchase/upgrade places a real home; no new event types needed.
+function villageSize(buildings={}){
+ const homes=[...Array.from({length:Math.min(3,Math.max(0,Number(buildings.cottage)||0))},()=>"cottage"),...Array.from({length:Math.min(3,Math.max(0,Number(buildings.house)||0))},()=>"house")];
+ return {homes,houses:2+homes.length,residents:2+2*homes.length,width:640+160*homes.length,height:448+48*homes.length};
+}
+function normalAddress(value){
+ let u=new URL(String(value).trim());if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error("invalid address");
+ return u.href.replace(/\/+$/,"");
+}
+function connectionCode(url,key){
+ if(typeof key!=="string"||key.length<16||key.length>256)throw Error("invalid key");
+ return "VMA1|"+encodeURIComponent(normalAddress(url))+"|"+encodeURIComponent(key);
+}
+function parseConnectionCode(code){
+ let parts=String(code).trim().split("|");if(parts.length!==3||parts[0]!=="VMA1")throw Error("invalid code");
+ let url=normalAddress(decodeURIComponent(parts[1])),key=decodeURIComponent(parts[2]);connectionCode(url,key);return {url,key};
+}
+const api={items,awards,uid,merge,calc,villageSize,normalAddress,connectionCode,parseConnectionCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
 })(globalThis);

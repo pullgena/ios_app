@@ -53,3 +53,12 @@
  #quick-menu button img{width:27px;height:27px}
  #joystick,#targetactions{bottom:calc(92px + var(--safe-bottom))}
 }
+
+/* v0.3.0 — game controls never start text selection; real input fields remain editable. */
+html,body,*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input:not([type=range]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+img,canvas{-webkit-user-drag:none}
+#villagepopulation{position:absolute;left:calc(18px + env(safe-area-inset-left,0px));top:calc(85px + var(--safe-top));color:#fcf1c9;font-size:12px;font-weight:800;text-shadow:1px 2px #304633;pointer-events:none}
+.adventure-connect{position:absolute;right:calc(15px + env(safe-area-inset-right,0px));top:calc(12px + var(--safe-top));color:#f8e9bf;background:#274535cc;border:1px solid #bba571;border-radius:3px;display:flex;align-items:center;gap:4px;padding:6px 8px;font-size:11px;font-weight:700;z-index:7}
+.adventure-connect img{width:22px;height:22px}.connectintro{display:flex;gap:12px;align-items:center;background:#e7d7ae;padding:9px;border:1px solid #ba9f6c}.connectintro img{width:45px;height:45px}.connectintro small{display:block;font-size:12px;margin-top:4px}.connectadvanced{margin-top:16px;padding:10px 0;border-top:1px solid #baa679}.connectadvanced summary{font-size:12px;font-weight:800;cursor:pointer}.connectadvanced[open] summary{margin-bottom:10px}#pairresult{margin-top:8px}
+@media(orientation:landscape) and (max-height:530px){#villagepopulation{top:calc(57px + var(--safe-top));font-size:11px}.adventure-connect{top:calc(6px + var(--safe-top))}.menubuttons{gap:5px}.menubuttons .pixel{min-height:34px}}

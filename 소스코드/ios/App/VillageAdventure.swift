@@ -27,6 +27,7 @@ struct VillageWebView: UIViewRepresentable {
         web.isOpaque = false
         web.backgroundColor = UIColor(red: 0.28, green: 0.43, blue: 0.29, alpha: 1)
         web.scrollView.bounces = false
+        web.allowsLinkPreview = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.navigationDelegate = coordinator
         coordinator.web = web

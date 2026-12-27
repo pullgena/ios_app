@@ -1,14 +1,17 @@
 import os, json, subprocess, tempfile, time, urllib.request, urllib.error, pathlib
 root=pathlib.Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as td:
- env=dict(os.environ,PORT="18765",VILLAGE_DB=td+"/test.db")
+ env=dict(os.environ,PORT="18765",VILLAGE_DB=td+"/test.db",VILLAGE_PUBLIC_URL="http://192.168.1.55:18765")
  p=subprocess.Popen(["python3",str(root/"서버"/"server.py")],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  try:
   base="http://127.0.0.1:18765"
+  
   for _ in range(30):
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.0"
+  assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
   def sync(key,events):
    req=urllib.request.Request(base+"/api/sync",data=json.dumps({"events":events}).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
    with urllib.request.urlopen(req) as r:return json.load(r)["events"]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Village v0.2 private account event-sync server, Python standard library."""
-import os, json, sqlite3, hashlib, re, threading, mimetypes
+import os, json, sqlite3, hashlib, re, threading, mimetypes, socket, sys, webbrowser
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, unquote
@@ -12,6 +12,25 @@ PORT=int(os.environ.get("PORT","8080"))
 MAX_BODY=12*1024*1024
 MAX_EVENTS=50000
 LOCK=threading.Lock()
+def network_address(port):
+    # UDP connect only asks the OS routing table for the preferred local IPv4.
+    # No network packet is sent to the example destination.
+    explicit=os.getenv("VILLAGE_PUBLIC_URL","").strip().rstrip("/")
+    if explicit:
+        u=urlsplit(explicit)
+        if u.scheme in ("http","https") and u.hostname and not u.username and not u.password and not u.query and not u.fragment:
+            return explicit
+    try:
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1",9))
+            address=sock.getsockname()[0]
+            if not address.startswith("127.") and address!="0.0.0.0":return f"http://{address}:{port}"
+    except OSError:pass
+    try:
+        for address in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if not address.startswith("127.") and address!="0.0.0.0":return f"http://{address}:{port}"
+    except OSError:pass
+    return ""
 def connection():
     db=sqlite3.connect(DB,timeout=15)
     db.execute("PRAGMA journal_mode=WAL")
@@ -31,7 +50,7 @@ def valid(e):
     if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
     return False
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.2"
+    server_version="Village/0.3"
     def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
@@ -43,7 +62,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.2.0"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.0"})
+        if path=="/api/connection":
+            # Only loopback clients need to learn the host's LAN address. Remote
+            # browsers already know their own server URL; do not disclose internal IPs.
+            addr=network_address(self.server.server_port) if self.client_address[0].startswith("127.") else ""
+            return self.answer(200,{"address":addr})
         if path=="/":path="/index.html"
         f=(ROOT/path.lstrip("/")).resolve()
         if not f.is_relative_to(ROOT) or not f.is_file():return self.answer(404,{"error":"not found"})
@@ -90,5 +114,13 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     DB.parent.mkdir(parents=True,exist_ok=True)
     with connection():pass
-    print(f"Village server: http://0.0.0.0:{PORT} | web={ROOT} | db={DB}",flush=True)
-    ThreadingHTTPServer(("0.0.0.0",PORT),Handler).serve_forever()
+    server=ThreadingHTTPServer(("0.0.0.0",PORT),Handler)
+    url=f"http://localhost:{server.server_port}"
+    address=network_address(server.server_port)
+    print(f"Village server: {url} | web={ROOT} | db={DB}",flush=True)
+    if address:print(f"Phone / LAN: {address}",flush=True)
+    print("Open the game > Server connect > Create connection code.",flush=True)
+    desktop=sys.platform in ("win32","darwin") or bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
+    if "--no-browser" not in sys.argv and ("--open-browser" in sys.argv or desktop):
+        threading.Thread(target=lambda:webbrowser.open(url),daemon=True).start()
+    server.serve_forever()

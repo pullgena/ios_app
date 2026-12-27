@@ -65,3 +65,7 @@ img,canvas{-webkit-user-drag:none}
 
 #pairinput,#pairoutput{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:29px;font-weight:800;letter-spacing:.28em;text-align:center;text-transform:none;color:#294936}
 #pairoutput{background:#f8ebc6;color:#264d30}#pairservers{width:100%;padding:8px;border:1px solid #b8a178;background:#f7e9c9;color:#283d30;font:inherit}#pairtimer{font-variant-numeric:tabular-nums}#pairhint{overflow-wrap:anywhere}
+
+#daily-status{font-size:11px;font-weight:700;color:#f1dda7;margin:7px 0 0;text-align:center;text-shadow:0 1px 2px #193429}
+#adventure #actions button:disabled{opacity:.52;filter:saturate(.5);cursor:not-allowed}
+@media(orientation:landscape) and (max-height:530px){#daily-status{font-size:10px;margin:5px 0 0}#adventure-status{margin:4px 0 0}}

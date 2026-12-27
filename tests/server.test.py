@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as td:
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
-  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.1"
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.2"
   assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
   def sync(key,events):
    req=urllib.request.Request(base+"/api/sync",data=json.dumps({"events":events}).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
@@ -41,6 +41,22 @@ with tempfile.TemporaryDirectory() as td:
   assert len(sync(key,[a,b]))==2
   assert len(sync(key,[]))==2
   assert len(sync("different-private-key-456",[]))==0
+  # Independent device batches for one day, with different IDs.
+  dkey="daily-account-private-123"
+  now=int(time.time()*1000)
+  st={"id":"daily-api-start","at":now-5000,"type":"start","data":{"run":1}}
+  plus1={"id":"daily-api-add1","at":now-4000,"type":"add","data":{"run":1,"epoch":"start1","target":1,"daily":1}}
+  plus2={"id":"daily-api-add2","at":now-3000,"type":"add","data":{"run":1,"epoch":"start1","target":2,"daily":1}}
+  # Use a stable calendar day even when the CI clock is exactly midnight.
+  for i,e in enumerate((st,plus1,plus2)):e["at"]=1798333200000+i
+  sync(dkey,[st,plus1]);sync(dkey,[st,plus2])
+  req=urllib.request.Request(base+"/api/sync",data=b'{"events":[]}',headers={"Authorization":"Bearer "+dkey,"Content-Type":"application/json"})
+  with urllib.request.urlopen(req) as response:
+   result=json.load(response)
+   assert result["daily"]["activeDays"]==1 and "daily-api-add2" in result["daily"]["rejected"]
+   assert len(result["events"])==3
+  print("PASS: server merges competing devices without granting duplicate days")
+
   assert b"canvas" in urllib.request.urlopen(base+"/").read()
   assert urllib.request.urlopen(base+"/assets/cottage.png").status==200
   req=urllib.request.Request(base+"/assets/village-bgm.mp3",headers={"Range":"bytes=0-99"})
@@ -66,3 +82,16 @@ module.PAIR_TTL=-1
 status,result=module.pair_request("create","test-host","test-account-private-123")
 assert status==200 and module.pair_request("redeem","test-host",None,result["code"])[0]==404
 print("PASS: expired connection code rejected")
+
+# Server independently calculates the effective record and daily duplicates.
+from datetime import datetime
+base=int(datetime.fromisoformat("2026-12-27T23:59:50+09:00").timestamp()*1000)
+def ev(n,t,d,at):return {"id":"daily-test-"+str(n),"type":t,"data":d,"at":at}
+log=[ev(1,"start",{"run":1},base-100000),ev(2,"add",{"run":1,"epoch":"start1","target":5,"daily":1},base),ev(3,"add",{"run":1,"epoch":"start1","target":6,"daily":1},base+1),ev(4,"cancel",{"run":1,"epoch":"start1","daily":1},base+2),ev(5,"cancel",{"run":1,"epoch":"daily-test-4","daily":1},base+3)]
+assert all(module.valid(e) for e in log)
+result=module.daily_projection(log,base)
+assert result["activeDays"]==0 and result["added"] and result["cancelled"]
+assert result["rejected"]==["daily-test-3","daily-test-5"]
+log.append(ev(6,"add",{"run":1,"epoch":"start1","target":99,"daily":1},base+10000))
+assert module.daily_projection(log,base+10000)["activeDays"]==1
+print("PASS: server daily projection limits and Korea midnight")

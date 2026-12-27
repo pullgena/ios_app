@@ -2,6 +2,7 @@
 """Village v0.2 private account event-sync server, Python standard library."""
 import os, json, sqlite3, hashlib, re, threading, mimetypes, socket, sys, webbrowser, secrets, time, string
 from pathlib import Path
+from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, unquote
 HERE=Path(__file__).resolve().parent
@@ -78,13 +79,47 @@ def valid(e):
     d=e["data"]; t=e["type"]
     if t in ("start","reset"):return int_between(d.get("run"),1,100000)
     if t in ("add","cancel"):
+        if "daily" in d and not int_between(d["daily"],1,1):return False
         return int_between(d.get("run"),1,100000) and isinstance(d.get("epoch"),str) and len(d["epoch"])<=100 and (t=="cancel" or int_between(d.get("target"),1,100000))
     if t=="buy":return (d.get("item")=="fishing" and type(d.get("level")) is int and d.get("level")==1) or (d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3))
     if t=="message":return d.get("key") in ("first","early","mid","long","epic","cancel","reset","sync") and int_between(d.get("index"),0,99)
     if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
     return False
+KST=timezone(timedelta(hours=9))
+def day_key(at):
+    return datetime.fromtimestamp(at/1000,KST).date().isoformat()
+
+def daily_projection(events,now=None):
+    """Canonical daily action state, calculated over the entire merged audit log.
+    Historical pre-upgrade events retain their original counts. New actions are
+    restricted account-wide, not per device or adventure. Duplicate candidates
+    remain in the log to make offline merges deterministic, but have no effect.
+    """
+    active=None; runs=0; usage={}; strict=False; rejected=[]
+    for e in sorted(events,key=lambda e:(e["at"],e["id"])):
+        t=e["type"];d=e["data"];day=day_key(e["at"])
+        if t in ("add","cancel") and d.get("daily")==1:strict=True
+        used=usage.get(day,{})
+        if strict and t in ("add","cancel") and t in used:
+            rejected.append(e["id"]);continue
+        if t=="start" and active is None and d.get("run")==runs+1:
+            active={"run":d["run"],"days":0,"epoch":"start"+str(d["run"])}
+        elif t=="reset" and active and d.get("run")==active["run"]:
+            active=None;runs+=1
+        elif t=="add" and active and d.get("run")==active["run"] and int_between(d.get("target"),1,100000) and active["days"]<100000:
+            if (strict and d.get("daily")==1) or (d.get("epoch")==active["epoch"] and d["target"]>active["days"]):
+                active["days"]=active["days"]+1 if strict else d["target"]
+                usage.setdefault(day,{})["add"]=e["id"]
+        elif t=="cancel" and active and d.get("run")==active["run"] and active["days"]>0:
+            if (strict and d.get("daily")==1) or d.get("epoch")==active["epoch"]:
+                active["days"]-=1;active["epoch"]=e["id"]
+                usage.setdefault(day,{})["cancel"]=e["id"]
+    today=day_key(now if now is not None else time.time_ns()//1000000)
+    return {"date":today,"added":"add" in usage.get(today,{}),"cancelled":"cancel" in usage.get(today,{}),
+            "activeDays":active["days"] if active else None,"rejected":rejected}
+
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.3.1"
+    server_version="Village/0.3.2"
     def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
@@ -96,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.1"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.2"})
         if path=="/api/connection":
             # Only loopback clients need to learn the host's LAN address. Remote
             # browsers already know their own server URL; do not disclose internal IPs.
@@ -155,7 +190,9 @@ class Handler(BaseHTTPRequestHandler):
                 rows=db.execute("SELECT payload FROM events WHERE account=? ORDER BY at,id",(account,)).fetchall()
                 if len(rows)>MAX_EVENTS:db.rollback();return self.answer(413,{"error":"account event limit"})
                 db.commit()
-            return self.answer(200,{"events":[json.loads(x[0]) for x in rows],"serverTime":__import__("time").time_ns()//1000000})
+            merged=[json.loads(x[0]) for x in rows]
+            now=time.time_ns()//1000000
+            return self.answer(200,{"events":merged,"serverTime":now,"daily":daily_projection(merged,now)})
         except sqlite3.Error:return self.answer(500,{"error":"database failure"})
 def advertise(port):
     """Optional Bonjour announcement for iOS LAN discovery. No account key is advertised."""

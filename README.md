@@ -1,6 +1,11 @@
-# 마을 모험 v0.2
+# 마을 모험 v0.2.1
 목표 달성 일수를 기록하고 코인을 모아 마을을 발전시키는 오리지널 2D 픽셀 RPG입니다.
 iOS 앱과 HTML 게임은 같은 이벤트 기록을 사용하며 기존 v0.1 저장 데이터와 호환됩니다.
+
+## v0.2.1 변경 사항
+- 하단 메뉴 바 제거. 오른쪽 위에 상점·업적·기록·설정·메인 화면 픽셀 아이콘을 개별 배치.
+- 모험/낚시 중 기존처럼 메뉴 숨김. 하단 조이스틱 및 모험 시작/상호작용 버튼은 독립 배치.
+- 서버 데이터 형식은 v0.2와 동일합니다. v0.2 서버 사용자는 웹 파일만 덮어써도 됩니다.
 
 ## v0.2 변경 사항
 - 움직이는 픽셀 마을 배경과 메인 화면. 게임 실행과 새 모험 시작을 분리.
@@ -20,7 +25,7 @@ iOS 앱과 HTML 게임은 같은 이벤트 기록을 사용하며 기존 v0.1 �
 - 소스코드/html — HTML, Canvas 2D, JavaScript, 픽셀 자산, BGM, PWA
 - 서버 — Python 3.10+ 표준 라이브러리 HTTP 서버, SQLite
 - 돌릴때 넣어야 할꺼/deploy — 웹 리소스 포함 독립 호스팅 설치/업데이트 묶음
-- .github/workflows/ios-build.yml — GitHub Actions, 버전 0.2.0 unsigned iPhone IPA
+- .github/workflows/ios-build.yml — GitHub Actions, 버전 0.2.1 unsigned iPhone IPA
 - tests — 데이터 충돌/오프라인 UI 어댑터/서버 시험
 - 미리보기_마을.png — 실제 Canvas 렌더러로 그린 낮 시간의 예시 지도(HUD 제외)
 

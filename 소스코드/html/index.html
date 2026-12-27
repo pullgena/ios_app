@@ -10,13 +10,16 @@
 <div id="startarea"><button class="pixel primary" id="start">모험 시작</button></div>
 <nav id="quick-menu" aria-label="마을 빠른 메뉴">
 <button type="button" data-panel="shop" aria-label="마을 상점" data-label="상점"><img src="assets/bag.png" alt=""></button>
+<button type="button" data-panel="inventory" aria-label="인벤토리" data-label="인벤토리"><span class="inventory-symbol">▣</span><small>인벤토리</small></button>
+<button type="button" id="buildtoggle" aria-label="건설 모드" data-label="건설 모드"><img src="assets/houseicon.png" alt=""><small>건설</small></button>
 <button type="button" data-panel="achievements" aria-label="업적" data-label="업적"><img src="assets/trophy.png" alt=""></button>
 <button type="button" data-panel="history" aria-label="모험 기록" data-label="기록"><img src="assets/calendar.png" alt=""></button>
 <button type="button" data-panel="settings" aria-label="설정" data-label="설정"><img src="assets/gear.png" alt=""></button>
-<button type="button" id="returnmenu" aria-label="메인 화면" data-label="메인 화면"><img src="assets/houseicon.png" alt=""></button>
+<button type="button" id="returnmenu" aria-label="메인 화면" data-label="메인 화면"><span class="inventory-symbol">⌂</span></button>
 </nav>
+<section id="buildbar" hidden aria-label="건설 모드"><strong>건설 모드</strong><span id="buildhint"></span><div><button class="pixel" id="buildinventory">인벤토리</button><button class="pixel" id="buildcancel" hidden>선택 취소</button><button class="pixel danger" id="buildexit">종료</button></div></section>
 </div>
-<section id="mainmenu" aria-label="메인 화면"><div class="menutitle"><div class="menuornament">✧ ─ ❧ ─ ✧</div><h1>마을 모험</h1><p>나만의 이야기가 시작되는 곳</p></div><div class="menubuttons"><button class="pixel primary" id="play">게임 시작</button><button class="pixel" data-panel="connect">서버 연결</button><button class="pixel" data-panel="settings">설정</button></div><span class="menuversion">v0.3.2</span></section>
+<section id="mainmenu" aria-label="메인 화면"><div class="menutitle"><div class="menuornament">✧ ─ ❧ ─ ✧</div><h1>마을 모험</h1><p>나만의 이야기가 시작되는 곳</p></div><div class="menubuttons"><button class="pixel primary" id="play">게임 시작</button><button class="pixel" data-panel="connect">서버 연결</button><button class="pixel" data-panel="settings">설정</button></div><span class="menuversion">v0.3.3</span></section>
 <section id="adventure" aria-label="모험 진행" hidden><div class="adventure-inner"><div class="adventure-ornament">✦</div><h1 id="daylabel">모험 중...</h1><strong id="day">0<span>일</span></strong><small id="goaltext"></small><div id="actions"><button class="pixel primary" id="add"><img src="assets/plus.png" alt="">일수 추가</button><button class="pixel" id="cancel"><img src="assets/minus.png" alt="">일수 취소</button><button class="pixel danger" id="reset"><img src="assets/reset.png" alt="">초기화</button></div><button id="adventureconnect" class="adventure-connect" aria-label="기기 동기화"><img src="assets/antenna.png" alt=""> 연결</button><p id="daily-status" aria-live="polite"></p><p id="adventure-status">기기에 안전하게 기록됩니다</p></div></section>
 </main>
 <audio id="bgm" src="assets/village-bgm.mp3" preload="auto" loop playsinline></audio>

@@ -69,3 +69,17 @@ img,canvas{-webkit-user-drag:none}
 #daily-status{font-size:11px;font-weight:700;color:#f1dda7;margin:7px 0 0;text-align:center;text-shadow:0 1px 2px #193429}
 #adventure #actions button:disabled{opacity:.52;filter:saturate(.5);cursor:not-allowed}
 @media(orientation:landscape) and (max-height:530px){#daily-status{font-size:10px;margin:5px 0 0}#adventure-status{margin:4px 0 0}}
+
+/* Construction controls: independent from the inventory panel. */
+#quick-menu{max-width:calc(100% - 24px);flex-wrap:wrap}
+.inventory-symbol{font-size:26px;line-height:1;font-weight:900;color:#f5e7be;text-shadow:2px 2px #1c3527}
+#buildbar{pointer-events:auto;position:absolute;bottom:calc(12px + var(--safe-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);background:#253d32ed;color:#f5e7be;border:2px solid #beaa78;padding:8px 12px;display:flex;flex-direction:column;align-items:center;gap:5px;box-shadow:0 3px #25312888;text-align:center}
+#buildbar strong{font-size:14px}#buildhint{font-size:12px}#buildbar>div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#buildbar .pixel{min-height:34px;font-size:12px;padding:6px 11px}
+#game.building #startarea,#game.building #hint,#game.building #targetactions{display:none!important}
+#game.building #world{cursor:crosshair}
+#game.building #buildtoggle{background:#70934d;border-color:#f5dc93}
+#game.building #joystick{bottom:calc(125px + var(--safe-bottom))}
+.inventoryitem .buttonrow{margin-top:5px}
+@media (max-width:380px){#quick-menu{gap:4px;right:8px;max-width:calc(100% - 16px)}#quick-menu button{width:40px;min-width:40px;height:40px;min-height:40px}}
+
+#quick-menu button:has(small){display:flex;flex-direction:column;justify-content:center;gap:0;padding:2px}#quick-menu button:has(small) img{width:23px;height:23px}#quick-menu button:has(small) .inventory-symbol{font-size:23px}#quick-menu button small{font-size:9px;white-space:nowrap;line-height:1.1;color:#fff0c7;font-weight:700}

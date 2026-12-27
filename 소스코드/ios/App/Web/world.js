@@ -4,7 +4,7 @@ const Village=(()=>{
  const sprites={}, names=[...Array.from({length:5},(_,i)=>"grass"+i),...Array.from({length:3},(_,i)=>"path"+i),...Array.from({length:3},(_,i)=>"water"+i),"tree","goldtree","cottage","shop","house","hall","castle","fountain","farm","lamp","flowers","bench","fishing"];
  for(const who of ["player","npc"])for(const d of ["down","up","left","right"])for(let f=0;f<3;f++)names.push(who+"_"+d+"_"+f);
  names.forEach(n=>{const i=new Image;i.src="assets/"+n+".png";sprites[n]=i});
- let player={x:320,y:342,dir:"up"},residents=[],layoutKey="",layout=[],nav=null,keys=new Set,joy={x:0,y:0},state={buildings:{}},last=0,moving=false,cam={x:0,y:0},sceneTime="",frame=0,fishing=false,fishStart=0,near=null,nearKey="";
+ let player={x:320,y:342,dir:"up"},residents=[],layoutKey="",layout=[],nav=null,keys=new Set,joy={x:0,y:0},state={buildings:{}},last=0,moving=false,cam={x:0,y:0},sceneTime="",frame=0,fishing=false,fishStart=0,near=null,nearKey="",buildMode=false,selected=null,hover=null;
  const rand=(x,y)=>{let n=Math.sin(x*127.1+y*311.7+12.8)*43758.5453;return n-Math.floor(n)}
  const labels={tree:"나무",goldtree:"황금빛 나무",cottage:"마을 오두막",house:"마을 주택",shop:"마을 상점",hall:"마을 회관",castle:"작은 성",farm:"농장",fountain:"분수대",flowers:"들꽃",lamp:"가로등",bench:"나무 벤치"};
  const trees=[];
@@ -18,20 +18,25 @@ const Village=(()=>{
  function can(x,y){if(x<12||x>W-12||y<26||y>H-10||water(x,y))return false;if(!unlocked()&&x<205&&x>170&&y>260&&y<293)return false;return !layout.some(o=>o.solid&&Math.abs(x-o.x)<(["tree","goldtree"].includes(o.asset)?9:o.asset==="farm"?23:25)&&y>o.y-12&&y<o.y+5)}
  // Each lot has a connected street, a house and forest/garden details.
  function rebuild(){
-  const stats=Core.villageSize(state.buildings),key=JSON.stringify(state.buildings);
+  const stats=Core.villageSize(state.buildings,state.mapHomes),key=JSON.stringify([state.buildings,state.objects,state.mapHomes]);
   if(key===layoutKey)return;layoutKey=key;W=stats.width;H=stats.height;
+  if(Array.isArray(state.objects)){
+   const purchased=state.objects.filter(o=>o.x!==null).map(o=>({x:o.x,y:o.y,asset:o.item,name:labels[o.item],objectId:o.id,level:o.quantity,solid:["house","cottage","shop","hall","castle","farm","fountain"].includes(o.item)}));
+   layout=[...Core.fixedObjects(W,H),...purchased];
+  }else{
   layout=[...trees.filter(o=>W===BASE_W||!(o.x>525&&o.y>219&&o.y<283)),...decorative,...starter,...Core.items.filter(i=>!["fishing","house","cottage"].includes(i.id)&&state.buildings[i.id]).map(i=>({...i,level:state.buildings[i.id],solid:["shop","hall","castle","farm","fountain"].includes(i.id)}))];
   stats.homes.forEach((asset,i)=>{
    const x=BASE_W+80+i*160,y=i%2?354:166;
    layout.push({x,y,asset,solid:true,name:labels[asset]+" "+(i+3)},{x:x-36,y:y+33,asset:"flowers"},{x:x+42,y:y+18,asset:"bench"},{x:x-22,y:250,asset:"lamp"},{x:x+53,y:108,asset:"goldtree",solid:true},{x:x-54,y:105,asset:"tree",solid:true});
   });
   for(let y=BASE_H+22;y<H-12;y+=42)for(let x=35;x<W-15;x+=47)if(!path(x,y)&&rand(x,y)>.72)layout.push({x,y,asset:rand(y,x)>.9?"goldtree":"tree",solid:true});
+  }
   // Grid routes cover the entire explored map. Trace every edge to avoid narrow obstacles.
   const step=16,cols=Math.floor((W-24)/step)+1,rows=Math.floor((H-37)/step)+1,points=[],open=[];
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){let x=12+i*step,y=26+j*step;let a={x,y,ok:can(x,y)};points.push(a);if(a.ok)open.push(points.length-1)}
   const edges=points.map((a,i)=>{if(!a.ok)return [];return [i%cols>0?i-1:-1,i%cols<cols-1?i+1:-1,i-cols,i+cols].filter(j=>points[j]?.ok&&can((a.x+points[j].x)/2,(a.y+points[j].y)/2)&&can(a.x+(points[j].x-a.x)/4,a.y+(points[j].y-a.y)/4)&&can(a.x+(points[j].x-a.x)*.75,a.y+(points[j].y-a.y)*.75))});
   nav={points,open,edges};
-  while(residents.length<stats.residents){let i=residents.length,home=i<2?starter[i]:{x:BASE_W+80+Math.floor((i-2)/2)*160,y:Math.floor((i-2)/2)%2?354:166};let pos=closest(home.x+(i%2?20:-20),home.y+35);residents.push({x:pos.x,y:pos.y,dir:"down",route:[],wait:0,speed:23+(i%4)*4,id:i+1})}
+  while(residents.length<stats.residents){let i=residents.length,homes=layout.filter(o=>o.objectId&&["house","cottage"].includes(o.asset)),home=i<2?starter[i]:homes[Math.floor((i-2)/2)]||{x:BASE_W+80+Math.floor((i-2)/2)*160,y:Math.floor((i-2)/2)%2?354:166};let pos=closest(home.x+(i%2?20:-20),home.y+35);residents.push({x:pos.x,y:pos.y,dir:"down",route:[],wait:0,speed:23+(i%4)*4,id:i+1})}
   residents.length=stats.residents;
   for(let r of residents){const pos=closest(r.x,r.y);r.x=pos.x;r.y=pos.y;r.route=[];r.wait=0}
   if(!can(player.x,player.y)){let pos=closest(player.x,player.y);player.x=pos.x;player.y=pos.y}
@@ -68,10 +73,21 @@ const Village=(()=>{
  js.addEventListener("pointerdown",e=>{if(blocked())return;js.setPointerCapture(e.pointerId);setJoy(e)});js.addEventListener("pointermove",e=>{if(js.hasPointerCapture(e.pointerId))setJoy(e)});for(let ev of ["pointerup","pointercancel","lostpointercapture"])js.addEventListener(ev,()=>{joy={x:0,y:0};stick.style.transform=""});
  function targets(){return [...residents.map(r=>({kind:"npc",x:r.x,y:r.y,name:"마을 주민 "+r.id})),{kind:"fishing",x:unlocked()?181:205,y:278,name:unlocked()?"낚시터":"잠긴 낚시터"},...objects().map(o=>({...o,kind:"object",name:o.name||labels[o.asset]||"마을 시설"}))]}
  function nearest(){let t=targets().map(o=>({...o,dist:Math.hypot(player.x-o.x,player.y-o.y)})).filter(o=>o.dist<(o.kind==="npc"?37:o.kind==="fishing"?40:30)).sort((a,b)=>a.dist-b.dist);return t[0]||null}
- function updateTarget(){let t=blocked()?null:nearest();near=t;let key=t?t.kind+"|"+t.name:"";if(key===nearKey)return;nearKey=key;$("#targetactions").hidden=!t;$("#talk").hidden=t?.kind!=="npc";$("#interact").hidden=!t||t.kind==="npc";$("#targetlabel").textContent=t?.name||"";$("#interact").childNodes[0].textContent=t?.kind==="fishing"?(unlocked()?"낚시하기 ":"개방하기 "):"상호작용 "}
- function interact(){if(blocked())return;const t=nearest();if(!t)return;if(t.kind==="npc"){clearControl();window.gameTalk?.();return}if(t.kind==="fishing"&&unlocked()){startFishing();return}clearControl();window.gameInteract?.(t)}
+ function updateTarget(){let t=blocked()||buildMode?null:nearest();near=t;let key=t?t.kind+"|"+t.name:"";if(key===nearKey)return;nearKey=key;$("#targetactions").hidden=!t;$("#talk").hidden=t?.kind!=="npc";$("#interact").hidden=!t||t.kind==="npc";$("#targetlabel").textContent=t?.name||"";$("#interact").childNodes[0].textContent=t?.kind==="fishing"?(unlocked()?"낚시하기 ":"개방하기 "):"상호작용 "}
+ function interact(){if(blocked()||buildMode)return;const t=nearest();if(!t)return;if(t.kind==="npc"){clearControl();window.gameTalk?.();return}if(t.kind==="fishing"&&unlocked()){startFishing();return}clearControl();window.gameInteract?.(t)}
  $("#talk").onclick=interact;$("#interact").onclick=interact;
- c.addEventListener("click",e=>{if(blocked())return;let r=c.getBoundingClientRect(),x=(e.clientX-r.left)*c.width/r.width+cam.x,y=(e.clientY-r.top)*c.height/r.height+cam.y,t=nearest();if(t&&Math.hypot(x-t.x,y-t.y)<45)interact()});
+ function mapPoint(e){const r=c.getBoundingClientRect();return {x:(e.clientX-r.left)*c.width/r.width+cam.x,y:(e.clientY-r.top)*c.height/r.height+cam.y}}
+ function snap(p){return {x:Math.round(p.x/4)*4,y:Math.round(p.y/4)*4}}
+ c.addEventListener("pointermove",e=>{if(buildMode&&selected)hover=snap(mapPoint(e))});
+ c.addEventListener("pointerleave",()=>{hover=null});
+ c.addEventListener("click",e=>{if(blocked())return;let p=mapPoint(e);
+  if(buildMode){
+   if(selected){let q=snap(p);window.gamePlace?.(selected,q.x,q.y);return}
+   const hit=layout.filter(o=>o.objectId).sort((a,b)=>b.y-a.y).find(o=>{const i=sprites[o.asset];return Math.abs(p.x-o.x)<(i?.width||32)/2+5&&p.y>=o.y-(i?.height||32)-4&&p.y<=o.y+7});
+   if(hit)window.gameBuildSelect?.(hit.objectId);return
+  }
+  let t=nearest();if(t&&Math.hypot(p.x-t.x,p.y-t.y)<45)interact()
+ });
  function startFishing(){if(!unlocked()||mode()!=="village")return false;clearControl();fishing=true;fishStart=performance.now();player.x=183;player.y=278;player.dir="left";$("#game").classList.add("fishing");$("#fishingui").hidden=false;updateTarget();return true}
  function stopFishing(){if(!fishing)return;fishing=false;clearControl();$("#game").classList.remove("fishing");$("#fishingui").hidden=true;player.x=210;player.y=278;updateTarget()}
  $("#stopfish").onclick=stopFishing;
@@ -96,10 +112,16 @@ const Village=(()=>{
  let objs=objects().filter(o=>o.x>=cam.x-90&&o.x<=cam.x+c.width+90&&o.y>=cam.y-40&&o.y<=cam.y+c.height+100);let pf=moving?frame:0;objs.push({x:player.x,y:player.y,asset:"player_"+player.dir+"_"+pf,character:true,bob:fishing?0:moving?Math.floor(t/110)%2:Math.floor(t/650)%2},...residents.filter(r=>r.x>=cam.x-40&&r.x<=cam.x+c.width+40&&r.y>=cam.y-20&&r.y<=cam.y+c.height+40).map(r=>({x:r.x,y:r.y,asset:"npc_"+r.dir+"_"+(r.moving?[0,1,0,2][Math.floor(t/155)%4]:0),character:true,bob:r.moving?Math.floor(t/150)%2:Math.floor(t/700)%2})));objs.sort((a,b)=>a.y-b.y);
  for(let o of objs){let i=sprites[o.asset];if(i?.complete&&i.naturalWidth){let x=Math.round(o.x-i.width/2),y=Math.round(o.y-i.height);if(["tree","goldtree"].includes(o.asset)){let sway=Math.round(Math.sin(t*.0016+o.x)*1);ctx.drawImage(i,0,0,i.width,33,x+sway,y,i.width,33);ctx.drawImage(i,0,33,i.width,i.height-33,x,y+33,i.width,i.height-33)}else draw(o.asset,x,y-(o.bob||0));if(o.asset==="fountain"){let z=Math.floor(t/160)%5;rect(o.x-3+z,o.y-31-z,2,2,"#e2f2d0");rect(o.x+5-z,o.y-23-z,2,2,"#d6f1e5")}if(o.level>1){for(let k=0;k<o.level-1;k++){rect(o.x-6+k*7,o.y-i.height-5,5,6,"#6b513a");rect(o.x-5+k*7,o.y-i.height-5,3,4,"#f2d178")}}}}
  if(fishing)drawFishing(t);
+ if(buildMode){
+  for(const o of objs.filter(o=>o.objectId)){let i=sprites[o.asset];ctx.strokeStyle=o.objectId===selected?"#ffe28a":"#f1ead1";ctx.lineWidth=1;ctx.strokeRect(o.x-(i?.width||32)/2-2,o.y-(i?.height||32)-2,(i?.width||32)+4,(i?.height||32)+4)}
+  const o=state.objects?.find(o=>o.id===selected);
+  if(o&&hover){let i=sprites[o.item],ok=Core.canPlace(state,o,hover.x,hover.y);ctx.save();ctx.globalAlpha=.6;draw(o.item,hover.x-(i?.width||32)/2,hover.y-(i?.height||32));ctx.restore();ctx.strokeStyle=ok?"#d7ff83":"#ff7979";ctx.lineWidth=2;ctx.strokeRect(hover.x-(i?.width||32)/2,hover.y-(i?.height||32),(i?.width||32),(i?.height||32));}
+ }
+
  let {night,warm}=lights();if(night>0){rect(0,0,W,H,"rgba(25,37,82,"+night+")");for(let o of objs.filter(o=>["lamp","cottage","shop","house","hall","castle"].includes(o.asset))){let iy=o.asset==="lamp"?o.y-34:o.y-27;rect(o.x-12,iy-7,24,17,"rgba(247,190,91,"+(night*.27)+")");rect(o.x-4,iy-3,8,8,"rgba(255,218,133,"+(night*.56)+")")}}if(warm)rect(0,0,W,H,"rgba(251,152,66,"+warm+")");
  cloud(t);
  updateTarget();if(near&&!blocked()){let h=near.kind==="npc"?31:near.kind==="fishing"?18:Math.min(36,sprites[near.asset]?.height||22);let bob=Math.round(Math.sin(t*.005)*2);let x=near.x,y=near.y-h-10+bob;rect(x-6,y,12,7,"#f8e9bf");rect(x-2,y+7,4,2,"#f8e9bf");for(let k=0;k<3;k++)rect(x-4+k*3,y+3,2,2,"#566b50")}
  ctx.restore();requestAnimationFrame(loop)}
  requestAnimationFrame(loop);
- return {setState(s){state=s;rebuild();if(fishing&&(!unlocked()||s.active))stopFishing()},setMode(){clearControl();if(mode()!=="village")stopFishing();updateTarget()},player,startFishing,stopFishing,nearest,stats:()=>({...Core.villageSize(state.buildings),population:residents.map(({x,y,id})=>({x,y,id})),homeLocations:layout.filter(o=>["cottage","house"].includes(o.asset)).map(({x,y,asset})=>({x,y,asset}))})};
+ return {setBuild(on,id=null){buildMode=on;selected=id;hover=null;clearControl();updateTarget()},setState(s){state=s;rebuild();if(fishing&&(!unlocked()||s.active))stopFishing()},setMode(){clearControl();if(mode()!=="village")stopFishing();updateTarget()},player,startFishing,stopFishing,nearest,stats:()=>({...Core.villageSize(state.buildings,state.mapHomes),population:residents.map(({x,y,id})=>({x,y,id})),homeLocations:layout.filter(o=>["cottage","house"].includes(o.asset)).map(({x,y,asset})=>({x,y,asset}))})};
 })();

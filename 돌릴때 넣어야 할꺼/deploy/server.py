@@ -82,6 +82,10 @@ def valid(e):
         if "daily" in d and not int_between(d["daily"],1,1):return False
         return int_between(d.get("run"),1,100000) and isinstance(d.get("epoch"),str) and len(d["epoch"])<=100 and (t=="cancel" or int_between(d.get("target"),1,100000))
     if t=="buy":return (d.get("item")=="fishing" and type(d.get("level")) is int and d.get("level")==1) or (d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3))
+    if t=="purchase":return d.get("item") in ("cottage","flowers","lamp","bench","farm","shop","house","fountain","hall","castle") and int_between(d.get("level"),1,3)
+    if t in ("place","move","store","sell"):
+        if not all(isinstance(d.get(k),str) and re.fullmatch(r"[A-Za-z0-9_-]{8,100}",d[k]) for k in ("object","rev")):return False
+        return t in ("store","sell") or (int_between(d.get("x"),0,1600) and int_between(d.get("y"),0,736))
     if t=="message":return d.get("key") in ("first","early","mid","long","epic","cancel","reset","sync") and int_between(d.get("index"),0,99)
     if t=="goal":return isinstance(d.get("value"),str) and len(d["value"])<=80
     return False
@@ -119,7 +123,7 @@ def daily_projection(events,now=None):
             "activeDays":active["days"] if active else None,"rejected":rejected}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.3.2"
+    server_version="Village/0.3.3"
     def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
@@ -131,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.2"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.3"})
         if path=="/api/connection":
             # Only loopback clients need to learn the host's LAN address. Remote
             # browsers already know their own server URL; do not disclose internal IPs.

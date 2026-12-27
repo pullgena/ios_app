@@ -9,7 +9,7 @@ function open(store){
  const nodes=new Map(),make=id=>({id,hidden:["panelback","syncveil","adventure","targetactions","fishingui"].includes(id),dataset:{mode:id==="game"?"menu":undefined},style:{setProperty(){}},classList:{add(){},remove(){}},children:[],childNodes:[{textContent:""}],innerHTML:"",textContent:"",disabled:false,paused:true,play(){this.paused=false;return Promise.resolve()},pause(){this.paused=true},get firstElementChild(){return this.children[0]},append(n){this.children.push(n);n.parentNode=this},remove(){if(this.parentNode){let list=this.parentNode.children,i=list.indexOf(this);if(i>=0)list.splice(i,1)}},addEventListener(){},matches(){return false}});
  function node(s){let id=s.replace(/^#/,"");if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id)}
  const doc={hidden:false,querySelector:node,querySelectorAll:()=>[],createElement:()=>make("new"),addEventListener(){}};
- const ctx={console,document:doc,window:null,location:{protocol:"file:",origin:"null"},navigator:{onLine:false},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},Village:{setState(){},setMode(){},stopFishing(){}},setTimeout:()=>0,setInterval:()=>0,clearTimeout(){},addEventListener(){},matchMedia:()=>({matches:false}),Date:FakeDate,Math,Map,Set,JSON,Promise,URL,confirm:()=>true,crypto:require("node:crypto").webcrypto};ctx.window=ctx;ctx.globalThis=ctx;
+ const ctx={console,document:doc,window:null,location:{protocol:"file:",origin:"null"},navigator:{onLine:false},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},Village:{setState(){},setMode(){},stopFishing(){},setBuild(){}},setTimeout:()=>0,setInterval:()=>0,clearTimeout(){},addEventListener(){},matchMedia:()=>({matches:false}),Date:FakeDate,Math,Map,Set,JSON,Promise,URL,confirm:()=>true,crypto:require("node:crypto").webcrypto};ctx.window=ctx;ctx.globalThis=ctx;
  vm.createContext(ctx);for(let script of ["core.js","messages.js","app.js"])vm.runInContext(fs.readFileSync(path.join(web,script),"utf8"),ctx);
  return {nodes,node,ctx,click:id=>node("#"+id).onclick(),get:s=>vm.runInContext(s,ctx)};
 }
@@ -28,6 +28,18 @@ a.click("add");assert.equal(a.get("state.active.days"),3);nextDay();a.get("refre
 a.click("start");assert.equal(a.node("add").disabled,true);a.click("add");assert.equal(a.get("state.active.days"),0);a.click("reset");a.click("yesreset");
 assert.equal(a.get("buyItem('fishing')"),true);assert.equal(a.get("state.buildings.fishing"),1);assert.equal(a.get("buyItem('fishing')"),false);
 a=open(storage);assert.equal(a.node("game").dataset.mode,"menu");assert.equal(a.get("state.buildings.fishing"),1);assert.equal(a.get("state.history[0].days"),4);
+// Construction UI can be entered directly, without the inventory panel.
+a.click("play");a.click("buildtoggle");assert.equal(a.get("building"),true);assert.equal(a.node("buildbar").hidden,false);
+a.click("buildexit");assert.equal(a.get("building"),false);assert.equal(a.node("buildbar").hidden,true);
+const rich=new Map([[KEY,JSON.stringify({events:[{id:"build-credit-1",at:1,type:"start",data:{run:1}},{id:"build-credit-2",at:2,type:"add",data:{run:1,epoch:"start1",target:30}},{id:"build-credit-3",at:3,type:"reset",data:{run:1}}],settings:{url:"",key:""}})]]);
+a=open(rich);a.click("play");assert.equal(a.get("buyItem('flowers')"),true);assert.equal(a.get("state.objects[0].x"),null);
+a.get("beginBuild(state.objects[0].id)");
+a.get("(()=>{let o=state.objects[0];for(let x=200;x<440;x+=4)for(let y=180;y<370;y+=4)if(Core.canPlace(state,o,x,y)){gamePlace(o.id,x,y);return}})()");
+assert.notEqual(a.get("state.objects[0].x"),null);
+a.get("gameBuildSelect(state.objects[0].id)");a.click("objstore");assert.equal(a.get("state.objects[0].x"),null);
+let beforeSale=a.get("state.coins");a.get("actObject('sell',state.objects[0].id)");assert.equal(a.get("state.coins"),beforeSale+9.5);
+a=open(rich);assert.equal(a.get("state.objects.length"),0);assert.equal(a.get("state.coins"),beforeSale+9.5);
+console.log("PASS: direct construction UI, purchase into inventory, placement, recovery, sale, reload");
 const legacy=new Map([[KEY,JSON.stringify({events:[{id:"legacy-1",at:1,type:"start",data:{run:1}},{id:"legacy-2",at:2,type:"add",data:{run:1,epoch:"start1",target:2}}],settings:{url:"",key:"",notify:"20:00"}})]]);
 a=open(legacy);assert.equal(a.node("game").dataset.mode,"adventure");assert.equal(a.get("state.active.days"),2);
 a.click("add");assert.equal(a.get("state.active.days"),3);

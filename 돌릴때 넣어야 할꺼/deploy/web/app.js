@@ -7,12 +7,12 @@ if(!db||!Array.isArray(db.events))db={events:[],settings:{url:location.protocol.
 db.settings??={url:"",key:"",notify:"20:00"};db.profiles??={};db.settings.music??=true;db.settings.volume??=.32;
 if(!native&&location.protocol.startsWith("http")&&!db.settings.url)db.settings.url=location.origin;
 let state=Core.calc(db.events),panel=null,syncBusy=false,syncAgain=false,online=false,lastError="",lastSynced=0,storageError=false;
-let entered=!!state.active;
+let entered=!!state.active,building=false,buildSelection=null;
 const bgm=$("#bgm");
 function applyMusic(){bgm.volume=Math.max(0,Math.min(1,Number(db.settings.volume)||0));if(db.settings.music&&!document.hidden)bgm.play().catch(()=>{});else bgm.pause()}
 window.addEventListener("pointerdown",()=>{if(bgm.paused&&db.settings.music)applyMusic()},{passive:true});
 window.addEventListener("keydown",()=>{if(bgm.paused&&db.settings.music)applyMusic()});
-$("#play").onclick=()=>{entered=true;update();applyMusic();navigator.storage?.persist?.().catch(()=>{})};$("#returnmenu").onclick=()=>{if(state.active)return;entered=false;Village.stopFishing();update()};
+$("#play").onclick=()=>{entered=true;update();applyMusic();navigator.storage?.persist?.().catch(()=>{})};$("#returnmenu").onclick=()=>{if(state.active)return;entered=false;endBuild();Village.stopFishing();update()};
 function persist(){db.savedAt=Date.now();let raw=JSON.stringify(db),ok=false;try{localStorage.setItem(STORE,raw);ok=true}catch{}if(native){try{native.postMessage({type:"save",data:raw});ok=true}catch{}}if(!ok){storageError=true;notice("error","기기 저장 실패","저장 공간을 확인하세요. 이번 변경을 취소합니다.");return false}storageError=false;return true}
 const palette={success:["#258653","#ecf5e8","check"],warning:["#b97826","#fff2da","warning"],error:["#bb4541","#fce9e4","error"],info:["#447f9d","#e6f1f3","info"],reward:["#a77b27","#fff1ce","trophy"]};
 function notice(kind,title,detail){const [color,bg,icon]=palette[kind]||palette.info,stack=$("#toaststack");while(stack.children.length>=10)stack.firstElementChild.remove();const node=document.createElement("div");node.className="toast";node.style.setProperty("--toast-color",color);node.style.setProperty("--toast-bg",bg);node.innerHTML='<img src="assets/'+icon+'.png" alt=""><div><b>'+esc(title)+'</b><small>'+esc(detail)+'</small></div>';stack.append(node);setTimeout(()=>{node.classList.add("out");setTimeout(()=>node.remove(),230)},2500)}
@@ -21,13 +21,14 @@ const date=v=>new Date(v).toLocaleString("ko-KR",{year:"numeric",month:"2-digit"
 function update(){
  state=Core.calc(db.events);if(state.active)entered=true;
  const mode=state.active?"adventure":entered?"village":"menu",game=$("#game"),previous=game.dataset.mode;
- if(previous!==mode){game.dataset.mode=mode;Village.setMode();if(mode==="adventure"||previous==="adventure")close()}
+ if(previous!==mode){if(mode!=="village"&&building)endBuild();game.dataset.mode=mode;Village.setMode();if(mode==="adventure"||previous==="adventure")close()}
  Village.setState(state);
  $("#adventure").hidden=mode!=="adventure";$("#day").innerHTML=(state.active?.days??0)+"<span>일</span>";$("#daylabel").textContent="모험 중...";$("#goaltext").textContent=state.goal;$("#coins").textContent=state.coins;const village=Core.villageSize(state.buildings);$("#villagepopulation").textContent="집 "+village.houses+"채 · 주민 "+village.residents+"명";
  $("#startarea").hidden=!!state.active;refreshDailyControls();$("#reset").disabled=!state.active;
  $("#status").textContent=online?"● 서버 연결됨":syncBusy?"● 연결 중":"● 오프라인";$("#status").className="status "+(online?"":syncBusy?"connecting":"offline");
  $("#adventure-status").textContent=online?"서버와 연결됨 · 기록이 자동으로 저장됩니다":syncBusy?"기기에 저장됨 · 서버 확인 중":"오프라인 · 기기에 안전하게 기록됩니다";
- if(panel&&["shop","achievements","history"].includes(panel))showPanel(panel);
+ if(building){if(buildSelection&&!state.objects.some(o=>o.id===buildSelection)){buildSelection=null;Village.setBuild(true,null)}refreshBuild()}
+ if(panel&&["shop","inventory","achievements","history"].includes(panel))showPanel(panel);
 }
 function actionTime(){return Math.max(Date.now(),...db.events.slice(-1).map(e=>e.at+1))}
 function make(type,data){return{id:Core.uid(),type,data,at:actionTime()}}
@@ -47,24 +48,63 @@ function refreshDailyControls(){
  const label="오늘 추가 "+(d.added?"완료":d.add?"가능":"불가")+" · 취소 "+(d.cancelled?"완료":d.cancel?"가능":"불가")+" · 매일 00:00 초기화 (한국 시간)";if($("#daily-status").textContent!==label)$("#daily-status").textContent=label;
 }
 function messageEvent(key){const pool=MessagePools[key],used=state.messages[key]||[],cycle=used.slice(used.length-used.length%pool.length),last=used.at(-1);let choices=pool.map((_,i)=>i).filter(i=>!cycle.includes(i)&&i!==last);if(!choices.length)choices=pool.map((_,i)=>i).filter(i=>!cycle.includes(i));const index=key==="first"&&!used.length?0:choices[Math.floor(Math.random()*choices.length)];return {event:make("message",{key,index}),text:pool[index]}}
-function commit(type,data,opts={}){const before=db.events,old=state,action=make(type,data);let events=[action],msg=opts.detail||"";if(opts.key){let m=messageEvent(opts.key);m.event.at=action.at+1;events.push(m.event);msg=m.text}db.events=Core.merge(db.events,events);if(!persist()){db.events=before;update();return false}update();if(!state.applied.has(action.id)){notice("warning","변경할 수 없어요","현재 기록 또는 코인 잔액을 확인하세요.");return false}notice(opts.kind||"success",opts.title||"기록 저장 완료",msg||"기기에 안전하게 기록했어요.");for(let a of Core.awards)if(!old.achievements[a.id]&&state.achievements[a.id])notice("reward","업적 달성!",a.name+" · +"+a.bonus+" 코인");sync(true);return true}
-function start(){if(state.active)return;Village.stopFishing();commit("start",{run:state.history.length+1},{title:"새로운 모험",detail:"0일차부터 새로운 모험을 시작합니다.",kind:"info"})}
+function commit(type,data,opts={}){const before=db.events,old=state,action=make(type,data);let events=[action],msg=opts.detail||"";if(opts.key){let m=messageEvent(opts.key);m.event.at=action.at+1;events.push(m.event);msg=m.text}db.events=Core.merge(db.events,events);if(!persist()){db.events=before;update();return false}update();if(!state.applied.has(action.id)){notice("warning","변경할 수 없어요","현재 기록 또는 코인 잔액을 확인하세요.");return false}notice(opts.kind||"success",opts.title||"기록 저장 완료",msg||"기기에 안전하게 기록했어요.");for(let a of Core.awards)if(!old.achievements[a.id]&&state.achievements[a.id])notice("reward","업적 달성!",a.name+" · +"+a.bonus+" 코인");sync(!opts.background);return true}
+function start(){if(state.active)return;endBuild();Village.stopFishing();commit("start",{run:state.history.length+1},{title:"새로운 모험",detail:"0일차부터 새로운 모험을 시작합니다.",kind:"info"})}
 $("#start").onclick=start;$("#add").onclick=()=>{mergeTabRecords();let a=state.active;if(!a)return;if(!Core.dailyAvailability(state,actionTime()).add){refreshDailyControls();notice("warning","오늘 일수 추가 완료","내일 00:00부터 다시 1일 추가할 수 있어요.");return}let n=a.days+1,key=n===1?"first":n<7?"early":n<30?"mid":n<100?"long":"epic";commit("add",{run:a.run,epoch:a.epoch,target:n,daily:1},{key,title:n+"일 달성 · +10 코인"})};
 $("#cancel").onclick=()=>{mergeTabRecords();let a=state.active;if(!a?.days)return;if(!Core.dailyAvailability(state,actionTime()).cancel){refreshDailyControls();notice("warning","오늘 일수 취소 완료","내일 00:00부터 다시 1일 취소할 수 있어요.");return}commit("cancel",{run:a.run,epoch:a.epoch,daily:1},{key:"cancel",title:"일수 취소",kind:"info"})};
 $("#reset").onclick=()=>{let a=state.active;if(!a)return;show("confirm","모험 종료",'<p class="learn">현재 <b>'+a.days+'일</b>의 모험을 종료할까요?<br>종료 날짜와 달성 일수가 기록됩니다. 코인·건축물·업적은 보존됩니다.</p><div class="buttonrow"><button class="pixel" id="noreset">계속 모험하기</button><button class="pixel danger" id="yesreset">모험 종료</button></div>');$("#noreset").onclick=close;$("#yesreset").onclick=()=>{close();commit("reset",{run:a.run},{key:"reset",title:"모험 기록 보관",kind:"warning"})}};
 function show(type,title,html){panel=type;$("#paneltitle").textContent=title;$("#panelbody").innerHTML=html;$("#panelback").hidden=false}
 function close(){panel=null;$("#panelback").hidden=true}
-$("#closepanel").onclick=close;$("#panelback").addEventListener("click",e=>{if(e.target===$("#panelback"))close()});window.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+$("#closepanel").onclick=close;$("#panelback").addEventListener("click",e=>{if(e.target===$("#panelback"))close()});window.addEventListener("keydown",e=>{if(e.key==="Escape"){if(panel)close();else if(buildSelection){buildSelection=null;Village.setBuild(true,null);refreshBuild()}else if(building)endBuild()}});
 function buyItem(id){
- const i=Core.items.find(x=>x.id===id);if(!i)return false;const l=state.buildings[id]||0;
+ const i=Core.items.find(x=>x.id===id);if(!i||state.active)return false;const l=Core.ownedCount(state,id);
  if(l>=i.limit)return false;if(state.coins<i.price*(l+1)){notice("warning","코인이 부족해요","목표를 달성하여 코인을 획득하세요.");return false}
- return commit("buy",{item:i.id,level:l+1},{title:id==="fishing"?"낚시터 개방 완료":l?"업그레이드 완료":"건축물 구매 완료",detail:id==="fishing"?"철창이 열렸어요. 이제 낚시터를 이용할 수 있어요!":i.name+" Lv."+(l+1)+(["house","cottage"].includes(id)?" · 주택 1채 추가, 주민 2명 입주!":" · 마을에 반영했어요!"),kind:"reward"});
+ return commit(id==="fishing"?"buy":"purchase",{item:i.id,level:l+1},{title:id==="fishing"?"낚시터 개방 완료":"인벤토리에 구매 완료",detail:id==="fishing"?"철창이 열렸어요. 이제 낚시터를 이용할 수 있어요!":i.name+" · 건설 모드에서 원하는 위치에 설치하세요.",kind:"reward"});
 }
+const itemOf=o=>Core.items.find(i=>i.id===o.item);
+function refreshBuild(){
+ const o=state.objects.find(o=>o.id===buildSelection);
+ $("#buildbar").hidden=!building;$("#buildhint").textContent=o?itemOf(o).name+" · 설치할 위치를 클릭/터치하세요.": "마을의 물건을 눌러 이동·회수·판매하세요.";
+ $("#buildcancel").hidden=!o;
+}
+function beginBuild(id=null){
+ if(state.active||$("#game").dataset.mode!=="village")return;
+ close();document.activeElement?.blur?.();Village.stopFishing();building=true;buildSelection=id;$("#game").classList.add("building");Village.setBuild(true,id);refreshBuild();
+}
+function endBuild(){
+ if(!building)return;
+ document.activeElement?.blur?.();building=false;buildSelection=null;$("#game").classList.remove("building");Village.setBuild(false);refreshBuild();
+}
+$("#buildtoggle").onclick=()=>building?endBuild():beginBuild();
+$("#buildinventory").onclick=()=>showPanel("inventory");
+$("#buildexit").onclick=endBuild;
+$("#buildcancel").onclick=()=>beginBuild();
+function actObject(type,id,x,y){
+ const o=state.objects.find(o=>o.id===id);if(!o||state.active)return false;
+ const name=itemOf(o).name;
+ if(type==="sell"&&!window.confirm(name+"을(를) "+Core.salePrice(o)+" 코인에 판매할까요?"))return false;
+ if((type==="place"||type==="move")&&!Core.canPlace(state,o,x,y)){notice("warning","이곳에는 설치할 수 없어요","빈 땅을 선택하세요. 물, 시설, 다른 물건과 겹칠 수 없어요.");return false}
+ const data={object:id,rev:o.rev};if(type==="place"||type==="move"){data.x=x;data.y=y}
+ const titles={place:"설치 완료",move:"이동 완료",store:"인벤토리에 보관 완료",sell:"판매 완료"};
+ return commit(type,data,{title:titles[type],detail:name+(type==="sell"?" · +"+Core.salePrice(o)+" 코인":""),background:true});
+}
+window.gamePlace=(id,x,y)=>{const o=state.objects.find(o=>o.id===id);if(o&&actObject(o.x===null?"place":"move",id,x,y))beginBuild()};
+window.gameBuildSelect=id=>{
+ const o=state.objects.find(o=>o.id===id);if(!building||!o||o.x===null)return;
+ show("buildobject",itemOf(o).name,'<div class="item"><img src="assets/'+o.item+'.png" alt=""><div><b>'+esc(itemOf(o).name)+'</b><small>설치됨 · 판매가 '+Core.salePrice(o)+' 코인</small></div></div><div class="buttonrow"><button class="pixel primary" id="objmove">옮기기</button><button class="pixel" id="objstore">인벤토리에 넣기</button><button class="pixel danger" id="objsell">판매하기</button></div>');
+ $("#objmove").onclick=()=>beginBuild(id);$("#objstore").onclick=()=>{if(actObject("store",id))beginBuild()};$("#objsell").onclick=()=>{if(actObject("sell",id))beginBuild()};
+};
 function showPanel(type){if(type==="connect"){showConnection();return}if(state.active)return;
- if(type==="shop"){show(type,"마을 상점",'<div class="summary"><span>건축물 '+Object.keys(state.buildings).filter(k=>k!=="fishing").length+'종 · 집 '+Core.villageSize(state.buildings).houses+'채 · 주민 '+Core.villageSize(state.buildings).residents+'명</span><strong>보유 코인 '+state.coins+'</strong></div>'+Core.items.map(i=>{let l=state.buildings[i.id]||0,p=i.price*(l+1);return '<div class="item"><img src="assets/'+i.asset+'.png" alt=""><div><b>'+i.name+'</b><small>'+(i.id==="fishing"?(l?"낚시 가능":"철창을 열고 낚시를 즐겨요"):(["house","cottage"].includes(i.id)?(l?"Lv."+l+" · ":"")+"집 1채 추가 · 주민 +2":(l?"Lv."+l+" · 업그레이드":"마을에 새로 설치")))+'</small></div><button class="pixel '+(state.coins>=p&&l<i.limit?"primary":"")+'" data-buy="'+i.id+'" '+(l>=i.limit?"disabled":"")+'>'+(l>=i.limit?(i.id==="fishing"?"개방 완료":"최고 레벨"):p+" 코인")+'</button></div>'}).join(""));document.querySelectorAll("[data-buy]").forEach(b=>b.onclick=()=>buyItem(b.dataset.buy));}
+ if(type==="shop"){show(type,"마을 상점",'<div class="summary"><span>구매한 물건은 인벤토리에 보관됩니다</span><strong>보유 코인 '+state.coins+'</strong></div><div class="buttonrow"><button class="pixel" id="shopinventory">인벤토리 열기</button></div>'+Core.items.map(i=>{let l=Core.ownedCount(state,i.id),p=i.price*(l+1);return '<div class="item"><img src="assets/'+i.asset+'.png" alt=""><div><b>'+i.name+'</b><small>'+(i.id==="fishing"?(l?"낚시 가능":"철창을 열고 낚시를 즐겨요"):"보유 "+l+"/"+i.limit+" · "+(["house","cottage"].includes(i.id)?"설치 시 주민 +2":"인벤토리에 추가"))+'</small></div><button class="pixel '+(state.coins>=p&&l<i.limit?"primary":"")+'" data-buy="'+i.id+'" '+(l>=i.limit||state.coins<p?"disabled":"")+'>'+(l>=i.limit?(i.id==="fishing"?"개방 완료":"보유 한도"):p+" 코인")+'</button></div>'}).join(""));document.querySelectorAll("[data-buy]").forEach(b=>b.onclick=()=>buyItem(b.dataset.buy));$("#shopinventory").onclick=()=>showPanel("inventory");}
+ else if(type==="inventory"){
+  const stored=state.objects.filter(o=>o.x===null);
+  show(type,"건설 인벤토리",'<div class="summary"><strong>보관 '+stored.length+'개</strong><span>보유 코인 '+state.coins+'</span></div><div class="buttonrow"><button class="pixel primary" id="inventorybuild">건설 모드 열기</button><button class="pixel" id="inventoryshop">상점</button></div>'+(stored.length?stored.map(o=>'<div class="item inventoryitem"><img src="assets/'+o.item+'.png" alt=""><div><b>'+esc(itemOf(o).name)+(o.quantity>1?" Lv."+o.quantity:"")+'</b><small>판매가 '+Core.salePrice(o)+' 코인</small><div class="buttonrow"><button class="pixel primary" data-place="'+esc(o.id)+'">설치</button><button class="pixel danger" data-sell="'+esc(o.id)+'">판매</button></div></div></div>').join(""):'<p class="muted">보관 중인 물건이 없습니다. 상점에서 구매하거나 설치된 물건을 회수하세요.</p>'));
+  $("#inventorybuild").onclick=()=>beginBuild();$("#inventoryshop").onclick=()=>showPanel("shop");
+  document.querySelectorAll("[data-place]").forEach(b=>b.onclick=()=>beginBuild(b.dataset.place));document.querySelectorAll("[data-sell]").forEach(b=>b.onclick=()=>actObject("sell",b.dataset.sell));
+ }
  else if(type==="achievements"){show(type,"모험 업적",'<div class="summary"><strong>'+Object.keys(state.achievements).length+' / '+Core.awards.length+' 달성</strong><span>최고 '+state.best+'일</span></div>'+Core.awards.map(a=>'<div class="item" style="opacity:'+(state.achievements[a.id]?1:.61)+'"><img src="assets/trophy.png" alt=""><div><b>'+a.name+'</b><small>'+a.desc+' · +'+a.bonus+' 코인'+(state.achievements[a.id]?'<br>'+date(state.achievements[a.id]):"")+'</small></div><small>'+(state.achievements[a.id]?"획득":"미달성")+'</small></div>').join(""))}
  else if(type==="history"){show(type,"모험 기록",'<div class="summary"><strong>최고 '+state.best+'일</strong><span>종료 '+state.history.length+'회</span></div>'+(state.active?'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+state.active.run+' · '+state.active.days+'일</b><small>'+date(state.active.start)+' 시작 · 진행 중</small></div></div>':"")+(state.history.length?state.history.slice().reverse().map(h=>'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+h.run+' · '+h.days+'일</b><small>시작 '+date(h.start)+'<br>종료 '+date(h.end)+'</small></div></div>').join(""):'<p class="muted">종료된 모험 기록이 없어요.</p>')+'<div class="sectionlabel">코인 내역</div>'+state.ledger.slice(-30).reverse().map(x=>'<div class="item"><div><b>'+esc(x.why)+'</b><small>'+date(x.at)+'</small></div><strong>'+(x.amount>0?"+":"")+x.amount+'</strong></div>').join(""))}
- else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.2 · 목표당 +10 코인 · 건축물 3단계</p>');
+ else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.3 · 목표당 +10 코인 · 건설 인벤토리</p>');
  $("#musicenabled").onchange=()=>{db.settings.music=$("#musicenabled").checked;persist();applyMusic()};$("#musicvolume").oninput=()=>{db.settings.volume=Number($("#musicvolume").value)/100;$("#volumevalue").textContent=$("#musicvolume").value+"%";applyMusic()};$("#musicvolume").onchange=persist;$("#savegoal").onclick=()=>{commit("goal",{value:$("#goalinput").value.trim()},{title:"목표 저장 완료",detail:"목표를 변경했어요."});close()};$("#connectsettings").onclick=showConnection;$("#savenotify").onclick=()=>{let time=$("#notifytime").value;if(!time)return;db.settings.notify=time;persist();if(native){native.postMessage({type:"notify",time});}else notice("info","iOS 알림","매일 알림은 설치된 iOS 앱에서 지원돼요.")};$("#backup").onclick=()=>{let raw=JSON.stringify({events:db.events,version:1},null,2);if(native){native.postMessage({type:"export",data:raw});return}let u=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="village-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};}
 }
 function randomKey(){const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}

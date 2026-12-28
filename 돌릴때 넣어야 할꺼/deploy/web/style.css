@@ -92,3 +92,7 @@ img,canvas{-webkit-user-drag:none}
 .editkey{color:#62efa8;background:#62efa84a}.selectkey{color:#ffe080;background:#ffe0804a}.denykey{color:#ff7785;background:#ff77854a}
 #game.building #joystick{bottom:calc(150px + var(--safe-bottom))}
 #game.building #veil{background:none}
+
+#sessionveil{position:fixed;inset:0;z-index:19;display:flex;align-items:center;justify-content:center;padding:18px;background:#0c201cbb;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.sessioncard{width:min(360px,100%);display:flex;align-items:center;flex-direction:column;text-align:center;gap:10px;background:#f4e6c4;border:4px solid #745b3f;box-shadow:0 0 0 3px #332f29,0 8px #12251b99;padding:20px;color:#243b30}
+.sessioncard>img{width:48px;height:48px;object-fit:contain}.sessioncard h2{font-size:19px;margin:0}.sessioncard p{font-size:13px;line-height:1.6;margin:0 0 4px}.sessioncard .pixel{width:100%}

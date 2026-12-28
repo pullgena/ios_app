@@ -12,6 +12,7 @@ DB=Path(os.environ.get("VILLAGE_DB",str(Path(__file__).resolve().parent/"village
 PORT=int(os.environ.get("PORT","8080"))
 MAX_BODY=12*1024*1024
 MAX_EVENTS=50000
+SESSION_TTL=120
 LOCK=threading.Lock()
 PAIR_LOCK=threading.Lock()
 PAIR_TTL=300
@@ -70,6 +71,8 @@ def connection():
     db=sqlite3.connect(DB,timeout=15)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("CREATE TABLE IF NOT EXISTS events(account TEXT NOT NULL,id TEXT NOT NULL,at INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(account,id))")
+    db.execute("CREATE TABLE IF NOT EXISTS sessions(account TEXT PRIMARY KEY,token TEXT NOT NULL,expires REAL NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires)")
     return db
 def int_between(x,lo,hi): return type(x) is int and lo<=x<=hi
 def valid(e):
@@ -125,7 +128,7 @@ def daily_projection(events,now=None):
             "activeDays":active["days"] if active else None,"rejected":rejected}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="Village/0.3.4"
+    server_version="Village/0.3.5"
     def header(self,code,content_type,length,cache="no-store",extra=None):
         self.send_response(code);self.send_header("Content-Type",content_type);self.send_header("Content-Length",str(length));self.send_header("Cache-Control",cache)
         # Native and standalone HTML can connect; authorization is an explicit secret, no cookies.
@@ -137,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):self.header(204,"text/plain",0)
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
-        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.4"})
+        if path=="/api/health":return self.answer(200,{"ok":True,"version":"0.3.5"})
         if path=="/api/connection":
             # Only loopback clients need to learn the host's LAN address. Remote
             # browsers already know their own server URL; do not disclose internal IPs.
@@ -175,30 +178,52 @@ class Handler(BaseHTTPRequestHandler):
             key=auth[7:] if auth.startswith("Bearer ") else None
             status,data=pair_request(path.rsplit("/",1)[-1],self.client_address[0],key,body.get("code"))
             return self.answer(status,data)
-        if path!="/api/sync":return self.answer(404,{"error":"not found"})
+        actions={"/api/session/open":"open","/api/session/heartbeat":"heartbeat","/api/session/close":"close","/api/sync":"save"}
+        action=actions.get(path)
+        if not action:return self.answer(404,{"error":"not found"})
         auth=self.headers.get("Authorization","")
         if not auth.startswith("Bearer ") or not 16<=len(auth[7:])<=256:return self.answer(401,{"error":"valid shared key required"})
         account=hashlib.sha256(auth[7:].encode()).hexdigest()
         try:
             length=int(self.headers.get("Content-Length","0"))
-            if not 0<length<=MAX_BODY:return self.answer(413,{"error":"payload too large"})
-            body=json.loads(self.rfile.read(length));events=body.get("events")
+            if not 0<length<=(1024 if action=="heartbeat" else MAX_BODY):return self.answer(413,{"error":"payload too large"})
+            body=json.loads(self.rfile.read(length));token=body.get("session")
+            if not isinstance(token,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}",token):return self.answer(426,{"error":"session required","code":"update_required"})
+            events=body.get("events",[])
             if not isinstance(events,list) or len(events)>MAX_EVENTS or not all(valid(e) and len(json.dumps(e,ensure_ascii=False))<=1024 for e in events):return self.answer(400,{"error":"invalid events"})
+            if action=="heartbeat" and events:return self.answer(400,{"error":"heartbeat cannot include events"})
         except (ValueError,AttributeError,TypeError,UnicodeError):return self.answer(400,{"error":"invalid JSON"})
         try:
             with LOCK, connection() as db:
+                # Acquire a transactional database lock, including across server processes.
+                db.execute("BEGIN IMMEDIATE")
+                now=time.time()
+                db.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+                row=db.execute("SELECT token,expires FROM sessions WHERE account=?",(account,)).fetchone()
+                if row and not secrets.compare_digest(row[0],token):
+                    db.rollback();return self.answer(409,{"error":"account in use","code":"account_in_use","retryAfter":max(1,int(row[1]-now)+1)})
+                if action!="open" and not row:
+                    db.rollback();return self.answer(409,{"error":"session expired","code":"session_expired"})
                 for e in events:
                     payload=json.dumps(e,ensure_ascii=False,separators=(",",":"),sort_keys=True)
                     old=db.execute("SELECT payload FROM events WHERE account=? AND id=?",(account,e["id"])).fetchone()
                     if old and old[0]!=payload:
-                        db.rollback();return self.answer(409,{"error":"event id collision"})
+                        db.rollback();return self.answer(409,{"error":"event id collision","code":"event_collision"})
                     if not old:db.execute("INSERT INTO events VALUES(?,?,?,?)",(account,e["id"],e["at"],payload))
-                rows=db.execute("SELECT payload FROM events WHERE account=? ORDER BY at,id",(account,)).fetchall()
-                if len(rows)>MAX_EVENTS:db.rollback();return self.answer(413,{"error":"account event limit"})
+                if events and db.execute("SELECT COUNT(*) FROM events WHERE account=?",(account,)).fetchone()[0]>MAX_EVENTS:
+                    db.rollback();return self.answer(413,{"error":"account event limit"})
+                if action=="close":
+                    db.execute("DELETE FROM sessions WHERE account=? AND token=?",(account,token))
+                else:
+                    db.execute("INSERT INTO sessions(account,token,expires) VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET token=excluded.token,expires=excluded.expires",(account,token,now+SESSION_TTL))
+                # Only entry reads the whole log. Saves acknowledge just changed IDs;
+                # heartbeat checks the lease without loading or projecting game records.
+                result={"ok":True,"accepted":[e["id"] for e in events],"leaseSeconds":0 if action=="close" else SESSION_TTL}
+                if action=="open":
+                    rows=db.execute("SELECT payload FROM events WHERE account=? ORDER BY at,id",(account,)).fetchall()
+                    result["events"]=[json.loads(x[0]) for x in rows]
                 db.commit()
-            merged=[json.loads(x[0]) for x in rows]
-            now=time.time_ns()//1000000
-            return self.answer(200,{"events":merged,"serverTime":now,"daily":daily_projection(merged,now)})
+            return self.answer(200,result)
         except sqlite3.Error:return self.answer(500,{"error":"database failure"})
 def advertise(port):
     """Optional Bonjour announcement for iOS LAN discovery. No account key is advertised."""

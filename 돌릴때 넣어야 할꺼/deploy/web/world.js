@@ -63,7 +63,7 @@ const Village=(()=>{
  window.addEventListener("resize",resize);resize();
  function draw(n,x,y,w,h){let i=sprites[n];if(i?.complete&&i.naturalWidth)ctx.drawImage(i,Math.round(x),Math.round(y),w||i.width,h||i.height)}
  const mode=()=>$("#game").dataset.mode;
- const blocked=()=>mode()!=="village"||!$("#panelback").hidden||!$("#syncveil").hidden||fishing;
+ const blocked=()=>mode()!=="village"||!$("#panelback").hidden||!$("#syncveil").hidden||!$("#sessionveil").hidden||fishing;
  const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),w,h)};
  function clearControl(){keys.clear();joy={x:0,y:0};$("#stick").style.transform=""}
  window.addEventListener("keydown",e=>{if(e.target.matches?.("input,textarea,select,button"))return;const k=e.key.toLowerCase();if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(k))e.preventDefault();if(k==="e"&&!e.repeat){if(fishing)stopFishing();else if(!blocked())interact()}if(!blocked())keys.add(k)});

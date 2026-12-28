@@ -130,7 +130,7 @@ struct VillageWebView: UIViewRepresentable {
             switch type {
             case "save":
                 if let data = m["data"] as? String { UserDefaults.standard.set(data, forKey: "village.save") }
-            case "sync": sync(m)
+            case "session": session(m)
             case "pair": pair(m)
             case "discover": discover(m)
             case "notify":
@@ -162,24 +162,30 @@ struct VillageWebView: UIViewRepresentable {
                 }
             }.resume()
         }
-        func sync(_ m: [String: Any]) {
+        func session(_ m: [String: Any]) {
             guard let id = m["id"] as? String, let address = m["url"] as? String, let key = m["key"] as? String,
-                  let base = URL(string: address), let scheme = base.scheme, ["http", "https"].contains(scheme), base.host != nil,
-                  let events = m["events"] as? [Any],
-                  let body = try? JSONSerialization.data(withJSONObject: ["events":events]) else { return }
-            var req = URLRequest(url: base.appendingPathComponent("api").appendingPathComponent("sync"), timeoutInterval: 8)
-            req.httpMethod = "POST"
-            req.httpBody = body
+                  let action = m["action"] as? String, ["open","save","heartbeat","close"].contains(action),
+                  let base = URL(string: address), let scheme = base.scheme, ["http","https"].contains(scheme), base.host != nil,
+                  let payload = m["body"] as? [String: Any],
+                  let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+            let api = base.appendingPathComponent("api")
+            let endpoint = action == "save" ? api.appendingPathComponent("sync") : api.appendingPathComponent("session").appendingPathComponent(action)
+            var req = URLRequest(url: endpoint, timeoutInterval: 8)
+            req.httpMethod = "POST"; req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
                 if let error = error {
                     self?.callback("nativeResponse", [id, ["ok":false,"error":error.localizedDescription]])
-                } else if let http = response as? HTTPURLResponse, http.statusCode == 200,
-                          let data = data, let json = try? JSONSerialization.jsonObject(with:data) {
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+                if status == 200 {
                     self?.callback("nativeResponse", [id, ["ok":true,"data":json]])
                 } else {
-                    self?.callback("nativeResponse", [id, ["ok":false,"error":"서버 응답 오류"]])
+                    let code = json["code"] as? String ?? ((status == 404 || status == 426) ? "update_required" : "offline")
+                    self?.callback("nativeResponse", [id, ["ok":false,"status":status,"code":code,"error":json["error"] as? String ?? "서버 응답 오류"]])
                 }
             }.resume()
         }

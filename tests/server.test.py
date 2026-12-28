@@ -10,11 +10,20 @@ with tempfile.TemporaryDirectory() as td:
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
-  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.4"
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.5"
   assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
+  import secrets, concurrent.futures
+  tokens={}
+  def api(key,action,events=None,token=None):
+   token=token or tokens.setdefault(key,secrets.token_hex(24))
+   endpoint="sync" if action=="save" else "session/"+action
+   body={"session":token}
+   if events is not None:body["events"]=events
+   req=urllib.request.Request(base+"/api/"+endpoint,data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+   with urllib.request.urlopen(req) as r:return json.load(r)
   def sync(key,events):
-   req=urllib.request.Request(base+"/api/sync",data=json.dumps({"events":events}).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-   with urllib.request.urlopen(req) as r:return json.load(r)["events"]
+   # Explicit open in tests returns history for inspecting persistence.
+   return api(key,"open",events)["events"]
   a={"id":"event-test-0001","at":100,"type":"start","data":{"run":1}}
   b={"id":"event-test-0002","at":101,"type":"add","data":{"run":1,"epoch":"start1","target":1}}
   key="test-account-private-123"
@@ -62,20 +71,48 @@ with tempfile.TemporaryDirectory() as td:
   # Use a stable calendar day even when the CI clock is exactly midnight.
   for i,e in enumerate((st,plus1,plus2)):e["at"]=1798333200000+i
   sync(dkey,[st,plus1]);sync(dkey,[st,plus2])
-  req=urllib.request.Request(base+"/api/sync",data=b'{"events":[]}',headers={"Authorization":"Bearer "+dkey,"Content-Type":"application/json"})
-  with urllib.request.urlopen(req) as response:
-   result=json.load(response)
-   assert result["daily"]["activeDays"]==1 and "daily-api-add2" in result["daily"]["rejected"]
-   assert len(result["events"])==3
-  print("PASS: server merges competing devices without granting duplicate days")
+  result=api(dkey,"open",[])
+  assert len(result["events"])==3
+  print("PASS: server preserves historical duplicate candidates for deterministic projection")
 
+  # Independent tokens contend atomically for one account.
+  skey="exclusive-account-private-123"
+  t1,t2=secrets.token_hex(24),secrets.token_hex(24)
+  def claim(token):
+   try:return (200,api(skey,"open",[],token))
+   except urllib.error.HTTPError as ex:return (ex.code,json.load(ex))
+  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+   outcomes=list(pool.map(claim,[t1,t2]))
+  assert sorted(r[0] for r in outcomes)==[200,409]
+  winner,loser=(t1,t2) if outcomes[0][0]==200 else (t2,t1)
+  assert outcomes[0 if outcomes[0][0]==409 else 1][1]["code"]=="account_in_use"
+  for action in ("save","heartbeat","close"):
+   try:
+    api(skey,action,[a] if action=="save" else None,loser);raise AssertionError("non-owner was accepted")
+   except urllib.error.HTTPError as ex:assert ex.code==409 and json.load(ex)["code"]=="account_in_use"
+  ack=api(skey,"save",[a],winner);assert ack["accepted"]==[a["id"]] and "events" not in ack
+  beat=api(skey,"heartbeat",None,winner);assert beat["leaseSeconds"]==120 and "events" not in beat
+  assert api(skey,"close",[b],winner)["leaseSeconds"]==0
+  assert len(api(skey,"open",[],loser)["events"])==2
+  try:api(skey,"save",[a],winner);raise AssertionError("stale owner could save")
+  except urllib.error.HTTPError as ex:assert ex.code==409
+  # Expire a lease in the persisted database to simulate an abrupt shutdown.
+  import sqlite3
+  with sqlite3.connect(td+"/test.db") as db:db.execute("UPDATE sessions SET expires=0 WHERE token=?",(loser,))
+  assert len(api(skey,"open",[],winner)["events"])==2
+  try:
+   req=urllib.request.Request(base+"/api/sync",data=b'{"events":[]}',headers={"Authorization":"Bearer "+skey,"Content-Type":"application/json"})
+   urllib.request.urlopen(req);raise AssertionError("legacy client permitted without lease")
+  except urllib.error.HTTPError as ex:assert ex.code==426
+  print("PASS: atomic single-device lease, delta saves, lightweight heartbeat, clean release, expiry and legacy client rejection")
   assert b"canvas" in urllib.request.urlopen(base+"/").read()
   assert urllib.request.urlopen(base+"/assets/cottage.png").status==200
   req=urllib.request.Request(base+"/assets/village-bgm.mp3",headers={"Range":"bytes=0-99"})
   with urllib.request.urlopen(req) as rr:
    assert rr.status==206 and len(rr.read())==100
   c={"id":"event-test-0003","at":102,"type":"buy","data":{"item":"fishing","level":1}}
-  assert len(sync(key,[c]))==3
+  assert api(key,"save",[c])["accepted"]==[c["id"]]
+  assert len(sync(key,[]))==3
   p.terminate();p.wait()
   p=subprocess.Popen(["python3",str(root/"서버"/"server.py")],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
   for _ in range(30):

@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as td:
    try:
     urllib.request.urlopen(base+"/api/health");break
    except OSError:time.sleep(.1)
-  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.5"
+  assert json.load(urllib.request.urlopen(base+"/api/health"))["version"]=="0.3.6"
   assert json.load(urllib.request.urlopen(base+"/api/connection"))["address"]=="http://192.168.1.55:18765"
   import secrets, concurrent.futures
   tokens={}
@@ -144,3 +144,11 @@ assert result["rejected"]==["daily-test-3","daily-test-5"]
 log.append(ev(6,"add",{"run":1,"epoch":"start1","target":99,"daily":1},base+10000))
 assert module.daily_projection(log,base+10000)["activeDays"]==1
 print("PASS: server daily projection limits and Korea midnight")
+
+# Modern correction semantics, preserving old historical replay.
+prior=[ev(11,"start",{"run":1},base-86400000),ev(12,"add",{"run":1,"epoch":"start1","target":10},base-86399999)]
+modern=prior+[ev(13,"cancel",{"run":1,"epoch":"start1","daily":2},base),ev(14,"add",{"run":1,"epoch":"start1","target":11,"daily":2},base+1),ev(15,"cancel",{"run":1,"epoch":"start1","daily":2},base+2),ev(16,"add",{"run":1,"epoch":"daily-test-15","target":11,"daily":2},base+3)]
+r=module.daily_projection(modern,base+3)
+assert r["activeDays"]==11 and r["rejected"]==["daily-test-13"]
+assert module.daily_projection(modern+[ev(17,"cancel",{"run":1,"epoch":"daily-test-15","daily":2},base+10000)],base+10000)["activeDays"]==11
+print("PASS: v2 correction floor and next-day lock")

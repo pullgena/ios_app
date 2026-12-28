@@ -2,7 +2,7 @@ const assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("nod
 const web=path.join(__dirname,"../소스코드/html");
 const nodes=new Map();let callback;
 const calls=[];const ctx2d=new Proxy({fillRect(){if(this.fillStyle)calls.push(this.fillStyle)},strokeRect(){calls.push(this.strokeStyle)}},{get:(obj,key)=>obj[key]??(()=>{})});
-function node(id){if(!nodes.has(id))nodes.set(id,{dataset:{mode:"village"},hidden:["#panelback","#syncveil","#sessionveil"].includes(id),style:{},classList:{add(){},remove(){}},childNodes:[{}],getContext:()=>ctx2d,getBoundingClientRect:()=>({width:320,height:210}),addEventListener(){}});return nodes.get(id)}
+function node(id){if(!nodes.has(id))nodes.set(id,{dataset:{mode:"village"},hidden:["#panelback","#syncveil","#sessionveil","#npcdialog"].includes(id),style:{},classList:{add(){},remove(){}},childNodes:[{}],getContext:()=>ctx2d,getBoundingClientRect:()=>({width:320,height:210}),addEventListener(){}});return nodes.get(id)}
 const ctx={document:{querySelector:node},window:null,globalThis:null,Image:class{},Date,Math,performance:{now:()=>0},requestAnimationFrame:fn=>callback=fn,addEventListener(){}};
 ctx.window=ctx;ctx.globalThis=ctx;vm.createContext(ctx);
 for(let file of ["core.js","world.js"])vm.runInContext(fs.readFileSync(path.join(web,file),"utf8"),ctx);

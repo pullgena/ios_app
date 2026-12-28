@@ -21,10 +21,11 @@ const merge=(a,b)=>[...new Map([...a,...b].map(e=>[e.id,e])).values()].sort((a,b
 const dayKey=at=>new Date(at+9*60*60*1000).toISOString().slice(0,10);
 function dailyAvailability(s,at=Date.now()){
  const day=dayKey(at),used=s.dailyUsage[day]||{};
- return {day,add:!!s.active&&s.active.days<100000&&!used.add,cancel:!!s.active&&s.active.days>0&&!used.cancel,added:!!used.add,cancelled:!!used.cancel};
+ const credit=used.credit===1, sameRun=credit&&used.addRun===s.active?.run;
+ return {day,add:!!s.active&&s.active.days<100000&&!credit,cancel:!!s.active&&s.active.days>0&&sameRun,added:credit,cancelled:!credit&&!!used.cancel,min:s.active? s.active.days-(sameRun?1:0):0,max:s.active? s.active.days+(credit?0:1):0};
 }
 function calc(events){
- const s={active:null,history:[],coins:0,best:0,buildings:{},objects:[],mapHomes:0,buildPolicy:false,achievements:{},ledger:[],messages:{},goal:"",applied:new Set(),dailyUsage:{},dailyPolicy:false,dailyRejected:new Set()};
+ const s={active:null,history:[],coins:0,best:0,buildings:{},objects:[],mapHomes:0,buildPolicy:false,achievements:{},ledger:[],messages:{},goal:"",applied:new Set(),dailyUsage:{},dailyPolicy:0,dailyRejected:new Set()};
  const reward=(e,amount,why)=>{s.coins=Math.round((s.coins+amount)*100)/100;s.ledger.push({at:e.at,amount,why});};
  const award=(e,id)=>{if(s.achievements[id])return;let a=awards.find(x=>x.id===id);s.achievements[id]=e.at;reward(e,a.bonus,a.name+" 보너스");};
  for(const e of merge([],events)){
@@ -32,19 +33,19 @@ function calc(events){
   const day=dayKey(e.at),isDayAction=e.type==="add"||e.type==="cancel";
   // Old history is replayed as it was. The first upgraded action enables the
   // policy for every subsequent event, including events from an old client.
-  if(isDayAction&&d.daily===1)s.dailyPolicy=true;
+  if(isDayAction&&[1,2].includes(d.daily))s.dailyPolicy=Math.max(s.dailyPolicy,d.daily);
   const daily=s.dailyPolicy,used=s.dailyUsage[day]||{};
-  if(isDayAction&&daily&&used[e.type]){s.dailyRejected.add(e.id);continue}
+  if(isDayAction&&((daily===1&&used[e.type])||(daily===2&&(e.type==="add"?used.credit===1:used.credit!==1||used.addRun!==a?.run)))){s.dailyRejected.add(e.id);continue}
   switch(e.type){
    case "start":if(!a&&d.run===s.history.length+1){s.active={run:d.run,start:e.at,days:0,epoch:"start"+d.run};s.applied.add(e.id);}break;
-   case "add":if(a&&d.run===a.run&&Number.isInteger(d.target)&&d.target>=1&&d.target<=100000&&a.days<100000&&(daily&&d.daily===1||(d.epoch===a.epoch&&d.target>a.days))){
+   case "add":if(a&&d.run===a.run&&Number.isInteger(d.target)&&d.target>=1&&d.target<=100000&&a.days<100000&&(daily===1&&d.daily===1||(d.epoch===a.epoch&&d.target>a.days))){
     const next=daily?a.days+1:d.target;
     reward(e,(next-a.days)*10,"목표 달성");a.days=next;
-    (s.dailyUsage[day]??={}).add=e.id;
+    Object.assign(s.dailyUsage[day]??={}, {add:e.id,credit:1,addRun:a.run});
     s.best=Math.max(s.best,a.days);milestones.forEach(n=>{if(a.days>=n)award(e,"day"+n);});if(a.run>1)award(e,"restart");s.applied.add(e.id);
    }break;
-   case "cancel":if(a&&d.run===a.run&&a.days>0&&(daily&&d.daily===1||d.epoch===a.epoch)){
-    a.days--;a.epoch=e.id;reward(e,-10,"일수 취소");(s.dailyUsage[day]??={}).cancel=e.id;s.applied.add(e.id);
+   case "cancel":if(a&&d.run===a.run&&a.days>0&&(daily===1&&d.daily===1||d.epoch===a.epoch)){
+    a.days--;a.epoch=e.id;reward(e,-10,"일수 취소");Object.assign(s.dailyUsage[day]??={}, {cancel:e.id,credit:0});s.applied.add(e.id);
    }break;
    case "reset":if(a&&d.run===a.run){s.history.push({...a,end:e.at});s.active=null;s.applied.add(e.id);}break;
    case "buy":case "purchase":{
@@ -79,6 +80,7 @@ function calc(events){
 }
 // Every residential purchase/upgrade places a real home; no new event types needed.
 const BASE_W=640,BASE_H=448;
+const pondWater=(x,y)=>((x-105)/77)**2+((y-275)/79)**2<.69;
  const rand=(x,y)=>{let n=Math.sin(x*127.1+y*311.7+12.8)*43758.5453;return n-Math.floor(n)}
  const trees=[];
  for(let y=27;y<BASE_H-10;y+=36)for(let x=18;x<BASE_W;x+=39){if(x<75||x>570||y<47||y>398||(x<145&&y<125)||(x>525&&y<150)){let v=rand(x,y);if(v>.2)trees.push({x:x+Math.floor(v*11),y:y+Math.floor(v*8),asset:v>.85?"goldtree":"tree",solid:true})}}
@@ -148,5 +150,5 @@ function parseConnectionCode(code){
  let url=normalAddress(decodeURIComponent(parts[1])),key=decodeURIComponent(parts[2]);connectionCode(url,key);return {url,key};
 }
 const validShortCode=code=>typeof code==="string"&&/^[a-z0-9]{5}$/.test(code);
-const api={items,awards,uid,merge,calc,dayKey,dailyAvailability,villageSize,ownedCount,salePrice,canPlace,GRID_SIZE,snapGrid,gridFootprint,canPlaceGrid,fixedObjects,normalAddress,connectionCode,parseConnectionCode,validShortCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
+const api={items,awards,uid,merge,calc,dayKey,dailyAvailability,villageSize,ownedCount,salePrice,canPlace,GRID_SIZE,pondWater,snapGrid,gridFootprint,canPlaceGrid,fixedObjects,normalAddress,connectionCode,parseConnectionCode,validShortCode};if(typeof module!=="undefined")module.exports=api;else root.Core=api;
 })(globalThis);

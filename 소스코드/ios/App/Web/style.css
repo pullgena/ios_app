@@ -96,3 +96,28 @@ img,canvas{-webkit-user-drag:none}
 #sessionveil{position:fixed;inset:0;z-index:19;display:flex;align-items:center;justify-content:center;padding:18px;background:#0c201cbb;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .sessioncard{width:min(360px,100%);display:flex;align-items:center;flex-direction:column;text-align:center;gap:10px;background:#f4e6c4;border:4px solid #745b3f;box-shadow:0 0 0 3px #332f29,0 8px #12251b99;padding:20px;color:#243b30}
 .sessioncard>img{width:48px;height:48px;object-fit:contain}.sessioncard h2{font-size:19px;margin:0}.sessioncard p{font-size:13px;line-height:1.6;margin:0 0 4px}.sessioncard .pixel{width:100%}
+/* v0.3.6: clipped odometer digits, separate unit; no layout jump during roll. */
+#day{display:flex;justify-content:center;align-items:baseline;gap:.10em;font-variant-numeric:tabular-nums}
+#day .day-roll{position:relative;display:inline-grid;overflow:hidden;vertical-align:bottom;font:inherit;line-height:1.12em;min-width:.65em;margin-left:0;color:inherit;align-items:center;justify-items:center}
+#day .day-roll b{grid-area:1/1;font:inherit;display:block;line-height:1.12em;white-space:nowrap}
+#day .roll-down .roll-old{animation:dayDownOut .33s ease-in-out both}
+#day .roll-down .roll-new{animation:dayDownIn .33s ease-in-out both}
+#day .roll-up .roll-old{animation:dayUpOut .33s ease-in-out both}
+#day .roll-up .roll-new{animation:dayUpIn .33s ease-in-out both}
+@keyframes dayDownOut{to{transform:translateY(110%);opacity:0}}
+@keyframes dayDownIn{from{transform:translateY(-110%);opacity:0}}
+@keyframes dayUpOut{to{transform:translateY(-110%);opacity:0}}
+@keyframes dayUpIn{from{transform:translateY(110%);opacity:0}}
+@media(prefers-reduced-motion:reduce){#day .roll-old{visibility:hidden;animation:none!important}#day .roll-new{animation:none!important}}
+/* Original RPG bottom dialogue: portrait, name, text and a clear advance control. */
+#npcdialog{position:absolute;z-index:12;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:calc(13px + var(--safe-bottom));max-width:720px;margin:auto;min-height:145px;display:flex;align-items:stretch;background:#213d40;border:3px solid #e1c48a;box-shadow:0 0 0 3px #182d31,inset 0 0 0 2px #987e52,0 6px 0 #12282b99;color:#fff1d0;overflow:hidden}
+#npcdialog[hidden]{display:none!important}
+.npcportrait{width:112px;flex:0 0 112px;display:flex;align-items:flex-end;justify-content:center;background:linear-gradient(155deg,#52736a,#254447);border-right:2px solid #b59a64;overflow:hidden}
+.npcportrait img{width:96px;height:112px;image-rendering:pixelated;object-fit:contain;align-self:flex-end}
+.npctext{flex:1;min-width:0;padding:13px 32px 9px 16px;display:flex;flex-direction:column;gap:7px}
+#npcname{font-size:15px;color:#f2d493;letter-spacing:.04em}
+#npcwords{font-size:clamp(15px,2.4vw,19px);min-height:2.9em;line-height:1.5;margin:0;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer}
+#npcnext{align-self:flex-end;margin-top:auto;border:0;background:transparent;color:#f3d590;font-weight:700;font-size:13px;padding:6px 0;cursor:pointer}
+#npcclose{position:absolute;right:5px;top:5px;border:0;background:transparent;color:#d8c9a6;font-size:23px;line-height:1;padding:5px;cursor:pointer}
+#game.talking #joystick,#game.talking #targetactions,#game.talking #quick-menu,#game.talking #startarea,#game.talking #hint{display:none!important}
+@media(max-width:480px){#npcdialog{min-height:142px}.npcportrait{width:76px;flex-basis:76px}.npcportrait img{width:72px;height:84px}.npctext{padding:11px 27px 8px 10px}}

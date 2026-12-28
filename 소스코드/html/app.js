@@ -8,6 +8,8 @@ db.settings??={url:"",key:"",notify:"20:00"};db.profiles??={};db.settings.music?
 if(!native&&location.protocol.startsWith("http")&&!db.settings.url)db.settings.url=location.origin;
 let state=Core.calc(db.events),panel=null,syncBusy=false,syncAgain=false,online=false,lastError="",lastSynced=0,storageError=false;
 let entered=!!state.active,building=false,buildSelection=null;
+let shownDay=null,shownRun=null,rollTimer=null;
+let talk=null,talkTimer=null,talkAudio=null;const talkHistory=new Map();
 // This token is unique to a page/app instance, not a shared localStorage identity.
 let sessionToken=randomKey(),sessionUntil=0,sessionReason="connecting",manualStop=false,syncTask=null,acknowledged=new Set(),sessionRequest=0,closing=false;
 const linked=()=>!!(db.settings.url&&db.settings.key);
@@ -24,12 +26,20 @@ const palette={success:["#258653","#ecf5e8","check"],warning:["#b97826","#fff2da
 function notice(kind,title,detail){const [color,bg,icon]=palette[kind]||palette.info,stack=$("#toaststack");while(stack.children.length>=10)stack.firstElementChild.remove();const node=document.createElement("div");node.className="toast";node.style.setProperty("--toast-color",color);node.style.setProperty("--toast-bg",bg);node.innerHTML='<img src="assets/'+icon+'.png" alt=""><div><b>'+esc(title)+'</b><small>'+esc(detail)+'</small></div>';stack.append(node);setTimeout(()=>{node.classList.add("out");setTimeout(()=>node.remove(),230)},2500)}
 window.gameNotice=notice;
 const date=v=>new Date(v).toLocaleString("ko-KR",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+function renderDay(){
+ const n=state.active?.days??0,run=state.active?.run??null,el=$("#day");
+ if(n===shownDay&&run===shownRun)return;
+ const old=shownDay,animated=old!==null&&run!==null&&run===shownRun&&Math.abs(n-old)===1;
+ shownDay=n;shownRun=run;clearTimeout(rollTimer);
+ el.innerHTML=animated?'<span class="day-roll '+(n>old?'roll-down':'roll-up')+'"><b class="roll-old">'+old+'</b><b class="roll-new">'+n+'</b></span><span class="day-unit">일</span>':'<span class="day-roll"><b>'+n+'</b></span><span class="day-unit">일</span>';
+ if(animated)rollTimer=setTimeout(()=>{if(shownDay===n&&shownRun===run)el.innerHTML='<span class="day-roll"><b>'+n+'</b></span><span class="day-unit">일</span>'},340);
+}
 function update(){
  state=Core.calc(db.events);if(state.active)entered=true;
  const mode=state.active?"adventure":entered?"village":"menu",game=$("#game"),previous=game.dataset.mode;
- if(previous!==mode){if(mode!=="village"&&building)endBuild();game.dataset.mode=mode;Village.setMode();if(mode==="adventure"||previous==="adventure")close()}
+ if(previous!==mode){closeTalk();if(mode!=="village"&&building)endBuild();game.dataset.mode=mode;Village.setMode();if(mode==="adventure"||previous==="adventure")close()}
  Village.setState(state);
- $("#adventure").hidden=mode!=="adventure";$("#day").innerHTML=(state.active?.days??0)+"<span>일</span>";$("#daylabel").textContent="모험 중...";$("#goaltext").textContent=state.goal;$("#coins").textContent=state.coins;const village=Core.villageSize(state.buildings);$("#villagepopulation").textContent="집 "+village.houses+"채 · 주민 "+village.residents+"명";
+ $("#adventure").hidden=mode!=="adventure";renderDay();$("#daylabel").textContent="모험 중...";$("#goaltext").textContent=state.goal;$("#coins").textContent=state.coins;const village=Core.villageSize(state.buildings);$("#villagepopulation").textContent="집 "+village.houses+"채 · 주민 "+village.residents+"명";
  $("#startarea").hidden=!!state.active;refreshDailyControls();$("#reset").disabled=!state.active;
  $("#status").textContent=canPlay()&&linked()?"● 단독 접속 중":syncBusy?"● 연결 중":linked()?"● 접속 대기":"● 오프라인";$("#status").className="status "+(online?"":syncBusy?"connecting":"offline");
  $("#adventure-status").textContent=linked()?(canPlay()?"단독 접속 · 변경 기록만 서버에 저장됩니다":"서버 접속이 필요합니다"):"오프라인 · 기기에 안전하게 기록됩니다";
@@ -51,19 +61,19 @@ window.addEventListener("storage",e=>{if(e.key===STORE)mergeTabRecords()});
 function refreshDailyControls(){
  const d=Core.dailyAvailability(state,actionTime()),a=$("#add"),c=$("#cancel");
  a.disabled=!d.add||!canPlay();c.disabled=!d.cancel||!canPlay();
- a.title=d.add?"오늘 1일 추가 가능":d.added?"오늘 추가 완료 · 내일 00:00":"추가 불가";
- c.title=d.cancel?"오늘 1일 취소 가능":d.cancelled?"오늘 취소 완료 · 내일 00:00":"취소할 일수가 없어요";
- const label="오늘 추가 "+(d.added?"완료":d.add?"가능":"불가")+" · 취소 "+(d.cancelled?"완료":d.cancel?"가능":"불가")+" · 매일 00:00 초기화 (한국 시간)";if($("#daily-status").textContent!==label)$("#daily-status").textContent=label;
+ a.title=d.add?"오늘 1일 추가 가능":d.added?"오늘 최대 1일 도달":"추가 불가";
+ c.title=d.cancel?"오늘 추가한 1일 취소":"오늘 추가한 일수만 취소할 수 있어요";
+ const label="오늘 범위 "+d.min+"일 ~ "+d.max+"일 · "+(d.cancel?"오늘 추가한 1일 취소 가능":d.add?"1일 추가 가능":"오늘 추가 한도 도달")+" · 한국 시간 00:00 초기화";if($("#daily-status").textContent!==label)$("#daily-status").textContent=label;
 }
 function messageEvent(key){const pool=MessagePools[key],used=state.messages[key]||[],cycle=used.slice(used.length-used.length%pool.length),last=used.at(-1);let choices=pool.map((_,i)=>i).filter(i=>!cycle.includes(i)&&i!==last);if(!choices.length)choices=pool.map((_,i)=>i).filter(i=>!cycle.includes(i));const index=key==="first"&&!used.length?0:choices[Math.floor(Math.random()*choices.length)];return {event:make("message",{key,index}),text:pool[index]}}
 function commit(type,data,opts={}){if(!requireSession())return false;const before=db.events,old=state,action=make(type,data);let events=[action],msg=opts.detail||"";if(opts.key){let m=messageEvent(opts.key);m.event.at=action.at+1;events.push(m.event);msg=m.text}db.events=Core.merge(db.events,events);if(!persist()){db.events=before;update();return false}update();if(!state.applied.has(action.id)){notice("warning","변경할 수 없어요","현재 기록 또는 코인 잔액을 확인하세요.");return false}notice(opts.kind||"success",opts.title||"기록 저장 완료",msg||"기기에 안전하게 기록했어요.");for(let a of Core.awards)if(!old.achievements[a.id]&&state.achievements[a.id])notice("reward","업적 달성!",a.name+" · +"+a.bonus+" 코인");sync(false);return true}
 function start(){if(state.active||!requireSession())return;endBuild();Village.stopFishing();commit("start",{run:state.history.length+1},{title:"새로운 모험",detail:"0일차부터 새로운 모험을 시작합니다.",kind:"info"})}
-$("#start").onclick=start;$("#add").onclick=()=>{mergeTabRecords();let a=state.active;if(!a)return;if(!Core.dailyAvailability(state,actionTime()).add){refreshDailyControls();notice("warning","오늘 일수 추가 완료","내일 00:00부터 다시 1일 추가할 수 있어요.");return}let n=a.days+1,key=n===1?"first":n<7?"early":n<30?"mid":n<100?"long":"epic";commit("add",{run:a.run,epoch:a.epoch,target:n,daily:1},{key,title:n+"일 달성 · +10 코인"})};
-$("#cancel").onclick=()=>{mergeTabRecords();let a=state.active;if(!a?.days)return;if(!Core.dailyAvailability(state,actionTime()).cancel){refreshDailyControls();notice("warning","오늘 일수 취소 완료","내일 00:00부터 다시 1일 취소할 수 있어요.");return}commit("cancel",{run:a.run,epoch:a.epoch,daily:1},{key:"cancel",title:"일수 취소",kind:"info"})};
+$("#start").onclick=start;$("#add").onclick=()=>{mergeTabRecords();let a=state.active;if(!a)return;if(!Core.dailyAvailability(state,actionTime()).add){refreshDailyControls();notice("warning","오늘 일수 추가 완료","오늘 추가한 1일을 취소하면 다시 추가할 수 있어요.");return}let n=a.days+1,key=n===1?"first":n<7?"early":n<30?"mid":n<100?"long":"epic";commit("add",{run:a.run,epoch:a.epoch,target:n,daily:2},{key,title:n+"일 달성 · +10 코인"})};
+$("#cancel").onclick=()=>{mergeTabRecords();let a=state.active;if(!a?.days)return;if(!Core.dailyAvailability(state,actionTime()).cancel){refreshDailyControls();notice("warning","취소할 일수가 없어요","오늘 추가한 1일만 취소할 수 있어요.");return}commit("cancel",{run:a.run,epoch:a.epoch,daily:2},{key:"cancel",title:"일수 취소",kind:"info"})};
 $("#reset").onclick=()=>{let a=state.active;if(!a)return;show("confirm","모험 종료",'<p class="learn">현재 <b>'+a.days+'일</b>의 모험을 종료할까요?<br>종료 날짜와 달성 일수가 기록됩니다. 코인·건축물·업적은 보존됩니다.</p><div class="buttonrow"><button class="pixel" id="noreset">계속 모험하기</button><button class="pixel danger" id="yesreset">모험 종료</button></div>');$("#noreset").onclick=close;$("#yesreset").onclick=()=>{close();commit("reset",{run:a.run},{key:"reset",title:"모험 기록 보관",kind:"warning"})}};
-function show(type,title,html){panel=type;$("#paneltitle").textContent=title;$("#panelbody").innerHTML=html;$("#panelback").hidden=false}
+function show(type,title,html){closeTalk();panel=type;$("#paneltitle").textContent=title;$("#panelbody").innerHTML=html;$("#panelback").hidden=false}
 function close(){panel=null;$("#panelback").hidden=true}
-$("#closepanel").onclick=close;$("#panelback").addEventListener("click",e=>{if(e.target===$("#panelback"))close()});window.addEventListener("keydown",e=>{if(e.key==="Escape"){if(panel)close();else if(buildSelection){buildSelection=null;Village.setBuild(true,null);refreshBuild()}else if(building)endBuild()}});
+$("#closepanel").onclick=close;$("#panelback").addEventListener("click",e=>{if(e.target===$("#panelback"))close()});window.addEventListener("keydown",e=>{if(e.key==="Escape"){if(talk)closeTalk();else if(panel)close();else if(buildSelection){buildSelection=null;Village.setBuild(true,null);refreshBuild()}else if(building)endBuild()}});
 function buyItem(id){
  const i=Core.items.find(x=>x.id===id);if(!i||state.active)return false;const l=Core.ownedCount(state,id);
  if(l>=i.limit)return false;if(state.coins<i.price*(l+1)){notice("warning","코인이 부족해요","목표를 달성하여 코인을 획득하세요.");return false}
@@ -112,7 +122,7 @@ function showPanel(type){if(type==="connect"){showConnection();return}if(state.a
  }
  else if(type==="achievements"){show(type,"모험 업적",'<div class="summary"><strong>'+Object.keys(state.achievements).length+' / '+Core.awards.length+' 달성</strong><span>최고 '+state.best+'일</span></div>'+Core.awards.map(a=>'<div class="item" style="opacity:'+(state.achievements[a.id]?1:.61)+'"><img src="assets/trophy.png" alt=""><div><b>'+a.name+'</b><small>'+a.desc+' · +'+a.bonus+' 코인'+(state.achievements[a.id]?'<br>'+date(state.achievements[a.id]):"")+'</small></div><small>'+(state.achievements[a.id]?"획득":"미달성")+'</small></div>').join(""))}
  else if(type==="history"){show(type,"모험 기록",'<div class="summary"><strong>최고 '+state.best+'일</strong><span>종료 '+state.history.length+'회</span></div>'+(state.active?'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+state.active.run+' · '+state.active.days+'일</b><small>'+date(state.active.start)+' 시작 · 진행 중</small></div></div>':"")+(state.history.length?state.history.slice().reverse().map(h=>'<div class="item"><img src="assets/calendar.png" alt=""><div><b>모험 '+h.run+' · '+h.days+'일</b><small>시작 '+date(h.start)+'<br>종료 '+date(h.end)+'</small></div></div>').join(""):'<p class="muted">종료된 모험 기록이 없어요.</p>')+'<div class="sectionlabel">코인 내역</div>'+state.ledger.slice(-30).reverse().map(x=>'<div class="item"><div><b>'+esc(x.why)+'</b><small>'+date(x.at)+'</small></div><strong>'+(x.amount>0?"+":"")+x.amount+'</strong></div>').join(""))}
- else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.5 · 목표당 +10 코인 · 격자형 건설 모드</p>');
+ else if(type==="settings"){show(type,"설정",'<label class="field">나의 목표<input id="goalinput" maxlength="80" placeholder="목표는 나중에 정해도 돼요" value="'+esc(state.goal)+'"></label><button class="pixel" id="savegoal">목표 저장</button><div class="sectionlabel">기기 동기화</div><button class="pixel primary" id="connectsettings"><img src="assets/antenna.png" alt="">서버 연결 / 연결 코드</button><p class="muted">'+(lastSynced?"최근 동기화 "+date(lastSynced):"연결 코드를 한 번만 입력하면 자동으로 동기화해요.")+'</p><div class="sectionlabel">매일 알림 (iOS)</div><label class="field">알림 시간<input type="time" id="notifytime" value="'+esc(db.settings.notify||"20:00")+'"></label><button id="savenotify" class="pixel">알림 설정</button><div class="sectionlabel">배경 음악</div><div class="soundsettings"><label><input type="checkbox" id="musicenabled" '+(db.settings.music?"checked":"")+'> BGM</label><input type="range" id="musicvolume" min="0" max="100" step="1" value="'+Math.round(db.settings.volume*100)+'"><output id="volumevalue">'+Math.round(db.settings.volume*100)+'%</output></div><div class="sectionlabel">백업</div><button id="backup" class="pixel">기록 JSON 내보내기</button><p class="muted">v0.3.6 · 목표당 +10 코인 · 격자형 건설 모드</p>');
  $("#musicenabled").onchange=()=>{db.settings.music=$("#musicenabled").checked;persist();applyMusic()};$("#musicvolume").oninput=()=>{db.settings.volume=Number($("#musicvolume").value)/100;$("#volumevalue").textContent=$("#musicvolume").value+"%";applyMusic()};$("#musicvolume").onchange=persist;$("#savegoal").onclick=()=>{commit("goal",{value:$("#goalinput").value.trim()},{title:"목표 저장 완료",detail:"목표를 변경했어요."});close()};$("#connectsettings").onclick=showConnection;$("#savenotify").onclick=()=>{let time=$("#notifytime").value;if(!time)return;db.settings.notify=time;persist();if(native){native.postMessage({type:"notify",time});}else notice("info","iOS 알림","매일 알림은 설치된 iOS 앱에서 지원돼요.")};$("#backup").onclick=()=>{let raw=JSON.stringify({events:db.events,version:1},null,2);if(native){native.postMessage({type:"export",data:raw});return}let u=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="village-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};}
 }
 function randomKey(){const bytes=new Uint8Array(24);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
@@ -198,7 +208,40 @@ document.addEventListener("selectstart",e=>{if(!editable(e.target))e.preventDefa
 document.addEventListener("contextmenu",e=>{if(!editable(e.target))e.preventDefault()});
 document.addEventListener("dragstart",e=>{if(!editable(e.target))e.preventDefault()});
 document.querySelectorAll("[data-panel]").forEach(b=>b.onclick=()=>showPanel(b.dataset.panel));$("#status").onclick=showConnection;$("#adventureconnect").onclick=showConnection;
-window.gameTalk=()=>show("talk","마을 주민",'<div class="dialogspeech"><img src="assets/npc_down_0.png" alt="">'+(state.active?"오늘도 모험을 이어가는군요! 지금 "+state.active.days+"일째예요. 코인을 모아서 마을을 더 멋지게 만들어 볼까요?":"새로운 모험을 시작할 준비가 되셨나요? 마을은 언제나 열려 있어요.")+'</div><button id="closetalk" class="pixel primary">대화 마치기</button>');document.addEventListener("click",e=>{if(e.target.id==="closetalk")close()});
+const npcStories=[
+ ["안녕하세요! 바닷바람이 참 좋은 날이에요.","서쪽 해안으로 산책을 가 보세요. 물결이 반짝이는 모습이 아름다워요."],
+ ["마을의 돌길을 따라 걷는 걸 좋아해요.","나무 그늘 아래에서 잠깐 쉬어 가는 것도 좋답니다."],
+ ["저는 들꽃을 보면 기분이 좋아져요.","언젠가 마을 곳곳을 꽃밭으로 꾸미고 싶어요."],
+ ["작은 집들이 늘어나면 마을도 활기차질 거예요.","상점에서 산 시설은 인벤토리에 들어가니 원하는 곳에 설치해 보세요."],
+ ["연못에서 물고기가 튀어 오르는 걸 본 적 있나요?","낚시터가 열리면 조용히 앉아 물결을 구경해 보세요."],
+ ["어젯밤에는 별을 세다가 잠이 들었어요.","오늘은 어떤 새로운 이야기가 생길지 기대되네요."],
+ ["해안가에 조개껍데기가 반짝이더라고요.","바다가 보이는 이 마을은 참 특별한 곳 같아요."],
+ ["서로 다른 길을 걸어도 마을 광장에서 만날 수 있죠.","다음에 또 이야기해 주세요!"],
+ ["모험은 하루하루 쌓아 가는 거라고 생각해요.","천천히 걸어도 괜찮아요. 늘 응원하고 있을게요."],
+ ["오늘은 정원에 물을 주고 왔어요.","푸른 잎들 사이로 작은 꽃이 피었답니다."],
+ ["새로운 건물을 어디에 놓을지 생각하는 건 재미있어요.","건설 모드에서는 격자를 보면서 위치를 잡을 수 있대요."],
+ ["조금 쉬었다가 다시 출발해도 괜찮아요.","마을은 언제나 모험가님을 기다리고 있답니다."]
+];
+function talkSound(index){
+ try{if(!talkAudio||talkAudio.state!=="running")return;
+ const o=talkAudio.createOscillator(),g=talkAudio.createGain(),now=talkAudio.currentTime;
+ o.type="triangle";o.frequency.setValueAtTime(420+(index%5)*35,now);g.gain.setValueAtTime(.045,now);g.gain.exponentialRampToValueAtTime(.001,now+.04);o.connect(g);g.connect(talkAudio.destination);o.start(now);o.stop(now+.045);
+ }catch{}
+}
+function closeTalk(){clearTimeout(talkTimer);talk=null;$("#npcdialog").hidden=true;$("#game").classList.remove("talking")}
+function typePage(){
+ clearTimeout(talkTimer);if(!talk)return;const current=talk;current.chars=Array.from(current.pages[current.page]);current.index=0;$("#npcwords").textContent="";$("#npcnext").textContent="건너뛰기 ▾";
+ function tick(){if(talk!==current)return;if(current.index<current.chars.length){const ch=current.chars[current.index++];$("#npcwords").textContent+=ch;if(ch.trim())talkSound(current.index+current.id);talkTimer=setTimeout(tick,33)}else $("#npcnext").textContent=current.page===current.pages.length-1?"대화 마치기 ✓":"계속 ▾"}
+ tick();
+}
+window.gameTalkAdvance=()=>{if(!talk)return;clearTimeout(talkTimer);if(talk.index<talk.chars.length){talk.index=talk.chars.length;$("#npcwords").textContent=talk.chars.join("");$("#npcnext").textContent=talk.page===talk.pages.length-1?"대화 마치기 ✓":"계속 ▾";return}if(++talk.page>=talk.pages.length){closeTalk();return}typePage()};
+window.gameTalk=(target={id:1,name:"마을 주민"})=>{
+ if(!requireSession()||$("#game").dataset.mode!=="village"||building||talk)return;
+ try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){talkAudio??=new AC();talkAudio.resume().catch(()=>{})}}catch{}
+ const id=target.id||1,last=talkHistory.get(id)??-1;let index=last<0?(id-1)%npcStories.length:(last+1+Math.floor(Math.random()*(npcStories.length-1)))%npcStories.length;
+ talkHistory.set(id,index);talk={id,pages:npcStories[index],page:0};$("#npcname").textContent=target.name;$("#npcportrait").src="assets/portrait"+((id-1)%4)+".png";$("#npcdialog").hidden=false;$("#game").classList.add("talking");typePage();
+};
+$("#npcnext").onclick=window.gameTalkAdvance;$("#npcclose").onclick=closeTalk;$("#npcwords").onclick=window.gameTalkAdvance;
 window.gameInteract=t=>{
  if(state.active)return;
  if(t.kind==="fishing"){show("facility","잠긴 낚시터",'<div class="dialogspeech"><img src="assets/fishing.png" alt="">철창으로 막혀 있어 아직 낚시할 수 없어요. 40코인을 사용해 낚시터를 개방해 보세요.</div><div class="summary"><span>보유 '+state.coins+' 코인</span></div><div class="buttonrow"><button id="unlockfish" class="pixel primary">40 코인 · 낚시터 개방</button><button class="pixel" id="closefacility">닫기</button></div>');$("#unlockfish").onclick=()=>{if(buyItem("fishing"))close()};$("#closefacility").onclick=close;return}
@@ -212,11 +255,12 @@ window.nativeNotice=(kind,title,detail)=>notice(kind,title,detail);
 // No periodic full-record sync. Open once, save only unacknowledged events,
 // and send a tiny lease heartbeat while the game stays in the foreground.
 function refreshSessionUI(){
+ if(talk&&!canPlay())closeTalk();
  const gate=$("#sessionveil"),locked=linked()&&!canPlay();gate.hidden=!locked;
  if(!locked)return;
  if(panel&&panel!=="connect")close();
  $("#sessiontitle").textContent=manualStop?"접속 종료됨":sessionReason==="account_in_use"?"다른 기기에서 이용 중":syncBusy?"서버에 접속 중":"서버 접속 필요";
- $("#sessiondetail").textContent=manualStop?"다른 기기에서 접속할 수 있어요. 다시 접속하려면 아래 버튼을 누르세요.":sessionReason==="account_in_use"?"같은 계정은 한 기기만 이용할 수 있습니다. 다른 기기에서 접속을 종료한 뒤 다시 시도하세요.":sessionReason==="update_required"?"서버와 앱을 모두 v0.3.5 이상으로 업데이트하세요.":syncBusy?"접속 상태와 저장 기록을 확인하고 있어요.":"저장 기록은 보존됩니다. 서버 연결을 확인하고 다시 접속하세요.";
+ $("#sessiondetail").textContent=manualStop?"다른 기기에서 접속할 수 있어요. 다시 접속하려면 아래 버튼을 누르세요.":sessionReason==="account_in_use"?"같은 계정은 한 기기만 이용할 수 있습니다. 다른 기기에서 접속을 종료한 뒤 다시 시도하세요.":sessionReason==="update_required"?"서버와 앱을 모두 v0.3.6 이상으로 업데이트하세요.":syncBusy?"접속 상태와 저장 기록을 확인하고 있어요.":"저장 기록은 보존됩니다. 서버 연결을 확인하고 다시 접속하세요.";
  $("#sessionretry").disabled=syncBusy||closing;
 }
 $("#sessionretry").onclick=()=>retrySession();
